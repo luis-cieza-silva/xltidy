@@ -13,6 +13,8 @@ from xltidy.report import Report, quote
 from xltidy.result import FILE_ORIGIN, InvalidResultError, Result, Table, Value
 from xltidy.totals_check import check_totals
 
+DOUBTS = "Some figures may be wrong: review the warnings."
+
 _BAD_NAME = (
     "These names are hard to use in databases and code. Use lowercase letters without "
     "accents, numbers and _."
@@ -69,6 +71,8 @@ class Checked:
         ]
         report = self.report
         lines.append("Result: passed." if report.passed else "Result: failed.")
+        if report.passed and report.has_doubts:
+            lines[-1] = f"Result: passed. {DOUBTS}"
         lines += [f"  {name}. {outcome}." for name, outcome in report.checks.items()]
         # A check that found nothing leaves an empty text, next to a blank line.
         return "\n".join(

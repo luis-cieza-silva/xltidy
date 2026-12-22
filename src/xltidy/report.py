@@ -1,5 +1,6 @@
 """What the checks found, grouped so that many equal problems stay readable."""
 
+from bisect import bisect_right
 from dataclasses import dataclass, field
 
 _MAX_EXAMPLES = 5
@@ -19,10 +20,24 @@ def quote(value: object, limit: int = _MAX_TEXT) -> str:
 
 @dataclass(slots=True)
 class Finding:
-    """One kind of problem, how many times it happened and a few examples."""
+    """One kind of problem, how many times it happened and the worst examples."""
 
     count: int = 0
+    # The examples with more weight go first, and the rest keep their order.
     examples: list[str] = field(default_factory=list)
+    # The tables may have wrong figures, although no check failed.
+    is_doubtful: bool = False
+    _weights: list[float] = field(default_factory=list)
+
+    def add(self, example: str, weight: float) -> None:
+        self.count += 1
+        if not example:
+            return
+        place = bisect_right(self._weights, -weight)
+        if place < _MAX_EXAMPLES:
+            self._weights.insert(place, -weight)
+            self.examples.insert(place, example)
+            del self._weights[_MAX_EXAMPLES:], self.examples[_MAX_EXAMPLES:]
 
 
 @dataclass(slots=True)
@@ -36,16 +51,32 @@ class Report:
     def passed(self) -> bool:
         return not self.failures
 
-    def fail(self, message: str, example: str = "") -> None:
-        _add(self.failures, message, example)
+    @property
+    def has_doubts(self) -> bool:
+        """Tell whether some figures may be wrong, although no check failed."""
+        return any(finding.is_doubtful for finding in self.warnings.values())
 
-    def warn(self, message: str, example: str = "") -> None:
-        _add(self.warnings, message, example)
+    def fail(self, message: str, example: str = "", *, weight: float = 0) -> None:
+        self.failures.setdefault(message, Finding()).add(example, weight)
+
+    def warn(
+        self,
+        message: str,
+        example: str = "",
+        *,
+        weight: float = 0,
+        is_doubtful: bool = False,
+    ) -> None:
+        finding = self.warnings.setdefault(message, Finding())
+        finding.add(example, weight)
+        finding.is_doubtful |= is_doubtful
 
     def add(self, other: "Report") -> None:
         """Add what another check found. Each check has its own messages."""
         self.failures |= other.failures
-        self.warnings |= other.warnings
+        # The warnings about figures that may be wrong go first.
+        warnings = (self.warnings | other.warnings).items()
+        self.warnings = dict(sorted(warnings, key=lambda item: not item[1].is_doubtful))
         self.checks |= other.checks
 
     def render(self) -> str:
@@ -60,10 +91,3 @@ class Report:
                         f"  ... {finding.count - len(finding.examples):,} more"
                     )
         return "\n".join(lines)
-
-
-def _add(findings: dict[str, Finding], message: str, example: str) -> None:
-    finding = findings.setdefault(message, Finding())
-    finding.count += 1
-    if example and len(finding.examples) < _MAX_EXAMPLES:
-        finding.examples.append(example)

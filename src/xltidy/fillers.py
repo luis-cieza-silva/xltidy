@@ -106,6 +106,7 @@ def check_fillers(book: Book, result: Result) -> Report:
                         _IN_TABLE,
                         f"Table {quote(table.name)}, row {number:,}, column "
                         f"{quote(column)}: {quote(value.value)}",
+                        is_doubtful=True,
                     )
     return report
 

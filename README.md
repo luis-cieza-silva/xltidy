@@ -157,9 +157,9 @@ It also looks for content that the recipe left out. Every cell with content must
 Finally, it adds up the parts of each total that the recipe declares and compares them with the file:
 
 - **Failed:** the parts do not add up. It shows the total, the sum and the difference, and never corrects the figures. If rounding explains the difference, it says which tolerance to use.
-- **Warned:** some parts have no number, such as `n.d.`, so the total cannot be verified; or the recipe declares no totals.
+- **Warned:** some parts have no number, such as `n.d.`, so the total cannot be verified; the recipe accepted a difference that rounding cannot explain, with the largest ones first; or the recipe declares no totals.
 
-If anything fails, nothing is saved and the exit code is not zero.
+If anything fails, nothing is saved and the exit code is not zero. If nothing fails but it ends with `Some figures may be wrong`, the tables have accepted differences or numbers that may stand for missing data. Read those warnings before using the tables.
 
 **Known limits:** a value can cite the right cell under the wrong label, such as the figure of another region, and xltidy does not detect it, unless it makes a total fail. Totals only help if the recipe declares them.
 
@@ -224,7 +224,7 @@ También busca contenido que la receta dejó fuera. Cada celda con contenido deb
 
 Por último, suma las partes de cada total que declara la receta y compara el resultado con el archivo. Si no cuadra, falla y muestra la diferencia, pero nunca corrige las cifras. Si a una parte le falta el número, como `n.d.`, avisa que no se puede verificar. También avisa si la receta no declara totales.
 
-Si algo falla, no se guarda nada.
+Si algo falla, no se guarda nada. Si nada falla pero al final dice `Some figures may be wrong`, las tablas tienen diferencias aceptadas o números que pueden significar que falta el dato: lee esos avisos antes de usarlas.
 
 El `.xlsx` tiene una hoja por tabla y, al final, la hoja "Generated with xltidy", que dice de dónde salieron las tablas, qué se comprobó, los avisos y lo descartado. Para quitarla, usa `--no-summary`. Con `--format csv` se guarda un CSV por tabla, sin resumen. Si el archivo ya existe, xltidy se detiene, salvo que uses `--overwrite`. Si una tabla no cabe en Excel, tampoco la recorta: se detiene y sugiere CSV.
 

@@ -32,6 +32,8 @@ _LARGE_TOLERANCE = "The difference is accepted, but rounding cannot explain it."
 _FLOAT_ERROR = Decimal("1e-13")
 _MAX_EXAMPLES = 3
 _SMALL_RANGE = 10_000
+# A smaller difference still warns, but it does not make the figures doubtful.
+_MIN_SHARE = 0.001
 
 Position = tuple[int, int]
 
@@ -47,6 +49,8 @@ def check_totals(book: Book, result: Result) -> Report:
     verified = sum(_check_total(total, sheets, report) for total in result.totals)
     label = "Passed" if verified else "Not checked"
     outcome = f"{label}: {verified:,} of {len(result.totals):,} totals"
+    if accepted := report.warnings.get(_LARGE_TOLERANCE):
+        outcome += f", {accepted.count:,} with an accepted difference"
     report.checks[CHECK_NAME] = outcome if report.passed else "Failed"
     return report
 
@@ -131,6 +135,11 @@ def _compare(total: Total, cell: Cell, parts: _Parts, report: Report) -> bool:
         f"parts add up to {_format(best.sum)}. "
         f"The difference is {_format(best.difference)}"
     )
+    # Compared with the figures, so 900 of 1,000 goes before 1,000 of 1,000,000.
+    size = max(abs(best.total), abs(best.sum))
+    weight = float(abs(best.difference) / size) if size else 0.0
+    if weight >= _MIN_SHARE:
+        detail += f", {weight:.1%} of the figure"
     if parts.hidden:
         detail += f". {parts.hidden:,} of its parts are hidden"
 
@@ -139,7 +148,9 @@ def _compare(total: Total, cell: Cell, parts: _Parts, report: Report) -> bool:
         if difference > best.rounding + best.float_error:
             report.warn(
                 _LARGE_TOLERANCE,
-                f"{detail}, and rounding explains up to {_format(best.rounding)}",
+                f"{detail}. Rounding explains up to {_format(best.rounding)}",
+                weight=weight,
+                is_doubtful=weight >= _MIN_SHARE,
             )
         return True
 
@@ -155,7 +166,7 @@ def _compare(total: Total, cell: Cell, parts: _Parts, report: Report) -> bool:
 
     if difference <= best.rounding:
         detail += f". Rounding can explain it: use a tolerance of {_format(difference)}"
-    report.fail(_DIFFERENT, detail)
+    report.fail(_DIFFERENT, detail, weight=weight)
     return False
 
 
