@@ -103,7 +103,8 @@ def test_check_works_without_docker(monkeypatch, tmp_path, xlsx_file):
     result = CliRunner().invoke(app, ["check", str(xlsx_file), "--recipe", str(path)])
 
     assert result.exit_code == 0, result.stderr
-    assert "every value is in the cells it cites" in result.stdout
+    assert "Result: passed." in result.stdout
+    assert "Every value is in the cells it cites. Passed: 2 values." in result.stdout
     assert "without isolation" in result.stderr
     assert "Warning" not in result.stderr
 
@@ -215,7 +216,7 @@ def test_check_command(tmp_path, xlsx_file, left_behind):
 
     assert result.exit_code == 0, result.stderr
     assert "Table 'data': 1 rows ('text', 'file')" in result.stdout
-    assert "every value is in the cells it cites" in result.stdout
+    assert "Result: passed." in result.stdout
     assert left_behind() == set()
 
 

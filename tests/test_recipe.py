@@ -12,6 +12,7 @@ from xltidy.detect import FileType
 from xltidy.origin_check import check_origins
 from xltidy.read import read_book
 from xltidy.recipe import RecipeBook, RecipeError, Result, Value
+from xltidy.totals_check import check_totals
 
 
 def make_sheet(name, rows, position=1):
@@ -61,6 +62,7 @@ def test_the_recipe_in_the_readme_works(tmp_path):
     assert Result.from_json(result.to_json()) == result
     report = check_origins(read_book(path), result)
     report.add(check_coverage(read_book(path), result).report)
+    report.add(check_totals(read_book(path), result))
     assert report.passed and not report.warnings
 
 

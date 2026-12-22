@@ -290,8 +290,7 @@ def _summarize(source: str, result: Result, report: Report) -> list[list]:
         *([t.name, len(t.rows), ", ".join(t.columns)] for t in result.tables),
         [],
         [_Title("Check"), _Title("Result")],
-        *([name, f"Passed: {amount}"] for name, amount in report.checks.items()),
-        ["Totals add up", "Not checked"],
+        *([name, outcome] for name, outcome in report.checks.items()),
         [],
         [_Title("Warnings"), _Title("Times"), _Title("Examples")],
     ]

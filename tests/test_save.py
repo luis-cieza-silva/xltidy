@@ -183,7 +183,7 @@ def read_summary(path):
 def test_the_summary_is_the_last_sheet(save_tables):
     report = Report()
     report.warn("Check the unit.", "Table 'a', row 1")
-    report.checks["Every value is right"] = "6 values"
+    report.checks["Every value is right"] = "Passed: 6 values"
     [path] = save_tables(
         table(1, name="a"),
         table(1, 2, name="b"),
@@ -196,7 +196,6 @@ def test_the_summary_is_the_last_sheet(save_tables):
     for expected in (
         "report.xls",
         "Passed: 6 values",
-        "Not checked",
         "Check the unit.",
         "A1:B2",
         "=note",

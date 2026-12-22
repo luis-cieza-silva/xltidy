@@ -58,7 +58,7 @@ def test_everything_is_used_or_discarded():
 
     assert coverage.report.passed
     assert not coverage.report.warnings
-    assert coverage.report.checks == {"No content was left out": "7 cells"}
+    assert coverage.report.checks == {"No content was left out": "Passed: 7 cells"}
     assert coverage.render().splitlines() == [
         "  Sheet 'Data': 7 cells. In tables: 5. Discarded: 2. Hidden: 0. Left out: 0.",
         "  Discarded as 'header': 1 cell",

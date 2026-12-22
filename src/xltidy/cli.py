@@ -22,6 +22,7 @@ from xltidy.report import Report, quote
 from xltidy.result import Result
 from xltidy.runner import RunError, run_recipe
 from xltidy.save import Format, SaveError, find_targets, refuse_existing, save
+from xltidy.totals_check import check_totals
 
 app = typer.Typer(no_args_is_help=True)
 
@@ -129,10 +130,6 @@ _Docker = Annotated[
         "Docker is not needed.",
     ),
 ]
-_PASSED = (
-    "Result: every value is in the cells it cites, and no content was left out.\n"
-    "Not checked: totals."
-)
 _USAGE = "--recipe <recipe.py> [OPTIONS]"
 
 
@@ -149,9 +146,9 @@ def check(file: _File, recipe: _Recipe, docker: _Docker = False) -> None:
     A recipe is a Python file that says how to turn an Excel file into tables.
     You can write it or ask an AI agent for it. The README has an example.
 
-    This command runs the recipe, compares every value of the tables with the
-    cell it came from, and looks for content of the file that the recipe left
-    out. At the end it says if everything is right, or what is not.
+    This command runs the recipe and checks three things: that every value of
+    the tables is in the cell it came from, that no content of the file was
+    left out, and that the totals add up. At the end it says what failed.
 
     To save the tables, use xltidy convert.
     """
@@ -159,7 +156,7 @@ def check(file: _File, recipe: _Recipe, docker: _Docker = False) -> None:
     if not report.passed:
         typer.echo("Result: failed. Do not use these tables.")
         raise typer.Exit(code=1)
-    typer.echo(_PASSED)
+    _print_checks(report)
     typer.echo("Nothing was saved. To save the tables, use xltidy convert.")
 
 
@@ -215,7 +212,7 @@ def convert(
         if not report.passed:
             typer.echo("Result: failed. Nothing was saved.")
             raise typer.Exit(code=1)
-        typer.echo(_PASSED)
+        _print_checks(report)
         saved = save(
             file,
             result,
@@ -229,6 +226,12 @@ def convert(
         raise typer.Exit(code=1) from error
     for path in saved:
         typer.echo(f"Saved: {path}")
+
+
+def _print_checks(report: Report) -> None:
+    typer.echo("Result: passed.")
+    for name, outcome in report.checks.items():
+        typer.echo(f"  {name}. {outcome}.")
 
 
 def _run_and_compare(file: Path, recipe: Path, docker: bool) -> tuple[Result, Report]:
@@ -249,7 +252,6 @@ def _run_and_compare(file: Path, recipe: Path, docker: bool) -> tuple[Result, Re
     for table in result.tables:
         columns = ", ".join(quote(column) for column in table.columns)
         typer.echo(f"  Table {quote(table.name)}: {len(table.rows):,} rows ({columns})")
-    typer.echo(f"  Totals declared: {len(result.totals)}")
 
     count = sum(len(table.rows) * len(table.columns) for table in result.tables)
     typer.echo(f"\nComparing {count:,} values with the cells they cite:")
@@ -262,6 +264,13 @@ def _run_and_compare(file: Path, recipe: Path, docker: bool) -> tuple[Result, Re
     for details in (coverage.render(), coverage.report.render()):
         if details:
             typer.echo(details)
-    typer.echo()
     report.add(coverage.report)
+
+    typer.echo("\nAdding up the parts of each total:")
+    typer.echo(f"  Totals declared: {len(result.totals):,}")
+    totals = check_totals(book, result)
+    if details := totals.render():
+        typer.echo(details)
+    typer.echo()
+    report.add(totals)
     return result, report
