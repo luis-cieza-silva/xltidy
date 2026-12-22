@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 
 from xltidy._conversions import Match, Source, find_match, is_blank, is_mark
 from xltidy.book import Book, CellType, Range, Sheet
+from xltidy.fillers import filler_origins
 from xltidy.report import Report, quote
 from xltidy.result import FILE_ORIGIN, SHEET_ORIGIN, Result, Value
 
@@ -21,6 +22,9 @@ _CONTRADICTED = "The rest of the column shows that the value was misread."
 
 _COVERED = "The value is empty, but a merged range gives it a content."
 _IGNORED_TEXT = "The value is empty, but its cell has a text."
+_MISSING_DATA = (
+    "The value is empty, because its cell has a number that may stand for missing data."
+)
 _AMBIGUOUS_NUMBER = 'The number can be read in two ways, as "1.234".'
 _AMBIGUOUS_DATE = "The day and the month can be swapped."
 _PARENTHESES = "A number in parentheses was read as positive."
@@ -145,6 +149,8 @@ def _check_empty(place: _Place, finder: "_Finder", report: Report) -> None:
             continue
         elif isinstance(content, str) and not any(c.isdigit() for c in content):
             report.warn(_IGNORED_TEXT, place.describe(detail))
+        elif origin in finder.fillers:
+            report.warn(_MISSING_DATA, place.describe(detail))
         else:
             report.fail(_DROPPED, place.describe(detail))
             return
@@ -189,6 +195,7 @@ class _Finder:
         self._book = book
         self._sheets = {sheet.name: sheet for sheet in book.sheets}
         self._used = {sheet.name: sheet.used_range for sheet in book.sheets}
+        self.fillers = filler_origins(book)
         self._found: dict[str, tuple[Source, CellType | None]] = {}
 
     def find(self, origin: str) -> tuple[Source, CellType | None]:

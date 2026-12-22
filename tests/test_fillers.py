@@ -115,3 +115,22 @@ def test_inspect_warns(tmp_path, options):
     output = CliRunner().invoke(app, ["inspect", str(path), *options]).output
 
     assert "The number -999999.999 repeats" in output
+
+
+def test_a_recipe_can_leave_it_empty():
+    filler = -999999.999
+    book = make_book(make_sheet([[filler, filler, filler * 2, 4, -99]]))
+
+    def check(origin):
+        row = {"a": Value(None, origin), "b": Value(4, "Data!D1")}
+        return run_checks(book, Result([Table("t", [row])]))
+
+    for origin in ("Data!A1", "Data!C1"):
+        checked = check(origin)
+        assert checked.origins.passed
+        assert "may stand for missing data" in checked.origins.render()
+        assert not checked.fillers.warnings
+    # A figure cannot be lost, nor a number of nines that appears only once.
+    assert not check("Data!D1").origins.passed
+    assert not check("Data!E1").origins.passed
+    assert not check(["Data!A1", "Data!D1"]).origins.passed
