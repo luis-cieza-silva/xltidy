@@ -11,6 +11,11 @@ from xml.etree import ElementTree
 from openpyxl.chartsheet import Chartsheet
 from openpyxl.reader.excel import ExcelReader
 
+from xltidy._shared import (
+    impossible_dates_warning,
+    list_examples,
+    simplify_number,
+)
 from xltidy.book import (
     Book,
     Cell,
@@ -32,7 +37,6 @@ _IMPOSSIBLE_DATE = re.compile(
 )
 # Excel writes control characters as text: a carriage return is "_x000D_".
 _ESCAPED_CONTROL_CHARACTER = re.compile(r"_x(00[01][0-9A-Fa-f])_")
-_MAX_EXAMPLES = 5
 
 
 def read_xlsx(path: Path) -> Book:
@@ -132,15 +136,12 @@ def _read_cells(source, sheet: Sheet, formulas: set[tuple[int, int]]) -> list[st
     if not_calculated:
         messages.append(
             f"Sheet {sheet.name!r}: {len(not_calculated)} formulas have no saved "
-            f"value ({_examples(not_calculated)}). Open the file in Excel and save it."
+            f"value ({list_examples(not_calculated)}). "
+            "Open the file in Excel and save it."
         )
     impossible = _restore_impossible_dates(sheet, caught)
     if impossible:
-        messages.append(
-            f"Sheet {sheet.name!r}: {len(impossible)} cells have a date format but "
-            f"are not possible dates ({_examples(impossible)}). "
-            "They are read as numbers."
-        )
+        messages.append(impossible_dates_warning(sheet.name, impossible))
     return messages
 
 
@@ -162,16 +163,10 @@ def _convert(stored, *, is_formula: bool) -> Cell | None:
         cell_type = CellType.BOOLEAN
     elif isinstance(value, int | float):
         cell_type = CellType.NUMBER
-        value = _simplify(value)
+        value = simplify_number(value)
     else:
         cell_type = CellType.DATE
     return Cell(stored.row, stored.column, value, cell_type)
-
-
-def _simplify(number: int | float) -> int | float:
-    """Return 1 instead of 1.0, because each format stores whole numbers its way."""
-    is_whole = isinstance(number, float) and number.is_integer()
-    return int(number) if is_whole and abs(number) < 2**53 else number
 
 
 def _restore_impossible_dates(sheet: Sheet, caught: list) -> list[str]:
@@ -183,7 +178,7 @@ def _restore_impossible_dates(sheet: Sheet, caught: list) -> list[str]:
     if numbers:
         for position, cell in sheet.cells.items():
             if cell.coordinate in numbers:
-                number = _simplify(numbers[cell.coordinate])
+                number = simplify_number(numbers[cell.coordinate])
                 sheet.cells[position] = Cell(*position, number, CellType.NUMBER)
     return list(numbers)
 
@@ -215,8 +210,3 @@ def _warn_about_placeholders(book: Book, formulas: dict[str, set]) -> list[str]:
         f"The file asks to be recalculated when opened, so the values of {saved} "
         "formulas may be wrong. Open the file in Excel and save it."
     ]
-
-
-def _examples(coordinates: list[str]) -> str:
-    shown = ", ".join(coordinates[:_MAX_EXAMPLES])
-    return f"{shown}, ..." if len(coordinates) > _MAX_EXAMPLES else shown
