@@ -10,6 +10,7 @@ from xltidy.book import ReadError
 from xltidy.inspection import (
     DEFAULT_CELL_LIMIT,
     RequestError,
+    list_sheets,
     render,
     show_cells,
     summarize,
@@ -30,7 +31,11 @@ def inspect(
         Path, typer.Argument(exists=True, dir_okay=False, help="Excel file to read.")
     ],
     sheet: Annotated[
-        str | None, typer.Option(help="Show the cells of this sheet.")
+        str | None,
+        typer.Option(
+            help="Show the cells of one sheet, by name or by position: 1 or sheet1 "
+            "is the first, and -1 or sheet-1 is the last."
+        ),
     ] = None,
     cell_range: Annotated[
         str | None,
@@ -44,6 +49,12 @@ def inspect(
             f"It is {DEFAULT_CELL_LIMIT} by default.",
         ),
     ] = None,
+    only_sheets: Annotated[
+        bool,
+        typer.Option(
+            "--list-sheets", help="Show only how many sheets it has and which."
+        ),
+    ] = False,
     as_json: Annotated[
         bool, typer.Option("--json", help="Print JSON instead of text.")
     ] = False,
@@ -52,9 +63,16 @@ def inspect(
 
     Without options, print a summary of every sheet with a sample of its cells.
     """
+    has_cell_options = any(option is not None for option in (sheet, cell_range, limit))
     try:
+        if only_sheets and has_cell_options:
+            raise RequestError(
+                "--list-sheets cannot be used with --sheet, --range or --limit."
+            )
         book = read_book(file)
-        if sheet is None and cell_range is None and limit is None:
+        if only_sheets:
+            result = list_sheets(book)
+        elif not has_cell_options:
             result = summarize(book)
         else:
             result = show_cells(book, sheet, cell_range, limit or DEFAULT_CELL_LIMIT)

@@ -5,12 +5,13 @@ text, so both outputs always say the same.
 """
 
 import json
+import re
 from collections.abc import Iterable
 from datetime import date, datetime, time, timedelta
 
 from openpyxl.utils import get_column_letter, range_boundaries
 
-from xltidy.book import Book, Cell, CellType, Range, Sheet
+from xltidy.book import Book, BookWarning, Cell, CellType, Range, Sheet
 
 DEFAULT_CELL_LIMIT = 500
 # About 4,000 tokens.
@@ -23,6 +24,9 @@ _MAX_SAMPLE_TEXT = 100
 _MAX_LISTED = 10
 _MAX_LISTED_IN_DETAIL = 100
 _MAX_EXAMPLES = 5
+
+# "3", "-1", "sheet3" or "sheet-1".
+_SHEET_POSITION = re.compile(r"(?:sheet)?(-?\d+)", re.IGNORECASE)
 
 
 class RequestError(Exception):
@@ -41,7 +45,7 @@ def summarize(book: Book) -> dict:
     summary = {
         "file": book.name,
         "type": str(book.file_type),
-        "warnings": _group_warnings(book),
+        "warnings": _group_warnings(book.warnings),
     }
     for size in _SAMPLE_SIZES:
         summary["sheets"] = [describe(sheet, size) for sheet in book.sheets]
@@ -67,6 +71,26 @@ def summarize(book: Book) -> dict:
     return summary
 
 
+def list_sheets(book: Book) -> dict:
+    """Describe only how many sheets there are, and the basics of each one."""
+    return {
+        "file": book.name,
+        "type": str(book.file_type),
+        "count": len(book.sheets),
+        "sheets": [
+            {
+                "position": sheet.position,
+                "name": sheet.name,
+                "visibility": str(sheet.visibility),
+                "is_chart": sheet.is_chart,
+                "used_range": str(sheet.used_range) if sheet.used_range else None,
+                "cells_with_content": len(sheet.cells),
+            }
+            for sheet in book.sheets
+        ],
+    }
+
+
 def show_cells(
     book: Book,
     sheet_name: str | None,
@@ -74,7 +98,7 @@ def show_cells(
     limit: int = DEFAULT_CELL_LIMIT,
 ) -> dict:
     """Describe one sheet, with all the cells in the range up to the limit."""
-    sheet = _find_sheet(book, sheet_name)
+    sheet, notices = _find_sheet(book, sheet_name)
     if cell_range is None:
         block = sheet.used_range
     else:
@@ -92,7 +116,7 @@ def show_cells(
     result = {
         "file": book.name,
         "type": str(book.file_type),
-        "warnings": _group_warnings(book, sheet),
+        "warnings": _group_warnings([*notices, *book.warnings], sheet),
         "sheets": [_describe(sheet, max_listed=_MAX_LISTED_IN_DETAIL)],
         "range": str(block) if block else None,
         "cells": [
@@ -115,7 +139,9 @@ def show_cells(
 
 
 def render(data: dict) -> str:
-    """Turn the data of `summarize` or `show_cells` into text."""
+    """Turn the data of the functions above into text."""
+    if "count" in data:
+        return _render_list(data)
     formats = _name_formats(data)
     count = len(data["sheets"])
     lines = [f"{data['file']} ({data['type']})"]
@@ -144,16 +170,41 @@ def render(data: dict) -> str:
     return "\n".join(lines)
 
 
-def _find_sheet(book: Book, name: str | None) -> Sheet:
+def _find_sheet(book: Book, wanted: str | None) -> tuple[Sheet, list[BookWarning]]:
+    """Find a sheet by its name or its position.
+
+    A name that looks like a position, such as "2005" or "Sheet1", wins. Return a
+    warning when the position would have given another sheet.
+    """
     names = ", ".join(repr(sheet.name) for sheet in book.sheets)
-    if name is None:
+    if wanted is None:
         if len(book.sheets) == 1:
-            return book.sheets[0]
+            return book.sheets[0], []
         raise RequestError(f"Use --sheet to choose one of these sheets: {names}.")
-    for sheet in book.sheets:
-        if sheet.name == name:
-            return sheet
-    raise RequestError(f"There is no sheet {name!r}. The sheets are: {names}.")
+
+    # Excel does not allow two names that differ only in capital letters.
+    by_name = next(
+        (s for s in book.sheets if s.name.casefold() == wanted.casefold()), None
+    )
+    by_position = None
+    if match := _SHEET_POSITION.fullmatch(wanted):
+        position = int(match[1])
+        index = position - 1 if position > 0 else position
+        if position and -len(book.sheets) <= index < len(book.sheets):
+            by_position = book.sheets[index]
+
+    if by_name is None and by_position is None:
+        raise RequestError(
+            f"There is no sheet with the name or position {wanted!r}. The file has "
+            f"{len(book.sheets)}: {names}."
+        )
+    if by_name and by_position and by_name is not by_position:
+        message = (
+            f"{wanted!r} is the name of a sheet and also a position. This is the sheet "
+            f"with that name; the one in that position is {by_position.name!r}."
+        )
+        return by_name, [BookWarning(message)]
+    return by_name or by_position, []
 
 
 def _parse_range(text: str, sheet: Sheet) -> Range:
@@ -257,10 +308,12 @@ def _plain_value(value):
     return value
 
 
-def _group_warnings(book: Book, only: Sheet | None = None) -> list[dict]:
+def _group_warnings(
+    warnings: list[BookWarning], only: Sheet | None = None
+) -> list[dict]:
     """Join equal warnings from several sheets."""
     groups: dict[str, dict] = {}
-    for warning in book.warnings:
+    for warning in warnings:
         if only and warning.sheet not in (None, only.name):
             continue
         group = groups.setdefault(warning.message, {"message": warning.message})
@@ -308,6 +361,23 @@ def _name_formats(data: dict) -> dict[str, str]:
         cells += sheet.get("sample", {}).get("cells", [])
     codes = dict.fromkeys(c["number_format"] for c in cells if "number_format" in c)
     return {code: f"f{number}" for number, code in enumerate(codes, start=1)}
+
+
+def _render_list(data: dict) -> str:
+    count = data["count"]
+    sheets = "1 sheet" if count == 1 else f"{count} sheets"
+    lines = [f"{data['file']} ({data['type']}), {sheets}"]
+    for sheet in data["sheets"]:
+        content = f"{sheet['used_range']}, {_count_cells(sheet['cells_with_content'])}"
+        if sheet["is_chart"]:
+            content = "chart"
+        elif not sheet["used_range"]:
+            content = "empty"
+        hidden = "" if sheet["visibility"] == "visible" else f", {sheet['visibility']}"
+        lines.append(
+            f"  {sheet['position']}: {_quote(sheet['name'])}, {content}{hidden}"
+        )
+    return "\n".join(lines)
 
 
 def _render_sheet(sheet: dict, formats: dict[str, str]) -> list[str]:

@@ -50,7 +50,9 @@ def test_inspect_json_is_valid_and_has_the_warnings(xlsx_file):
     assert result.stderr == ""
 
 
-@pytest.mark.parametrize("option", [["--range", "A1"], ["--sheet", "Sheet1"]])
+@pytest.mark.parametrize(
+    "option", [["--range", "A1"], ["--sheet", "Sheet1"], ["--sheet", "-1"]]
+)
 def test_inspect_prints_cells(xls_file, option):
     result = runner.invoke(app, ["inspect", str(xls_file), *option])
 
@@ -61,7 +63,7 @@ def test_inspect_prints_cells(xls_file, option):
 @pytest.mark.parametrize(
     ("options", "message"),
     [
-        (["--sheet", "Other"], "The sheets are: 'Sheet1'"),
+        (["--sheet", "Other"], "The file has 1: 'Sheet1'"),
         (["--range", "A1:"], "not a valid range"),
     ],
 )
@@ -71,6 +73,23 @@ def test_inspect_errors_leave_the_output_empty(xlsx_file, options, message):
     assert result.exit_code == 1
     assert result.stdout == ""
     assert message in result.stderr
+
+
+def test_inspect_lists_the_sheets(xlsx_file):
+    text = runner.invoke(app, ["inspect", str(xlsx_file), "--list-sheets"])
+    data = runner.invoke(app, ["inspect", str(xlsx_file), "--list-sheets", "--json"])
+
+    assert "1 sheet" in text.stdout
+    assert json.loads(data.stdout)["count"] == 1
+
+
+def test_inspect_does_not_ignore_options_that_do_not_go_together(xlsx_file):
+    result = runner.invoke(
+        app, ["inspect", str(xlsx_file), "--list-sheets", "--sheet", "1"]
+    )
+
+    assert result.exit_code == 1
+    assert "cannot be used with" in result.stderr
 
 
 def test_inspect_rejects_html_with_an_excel_name(tmp_path):

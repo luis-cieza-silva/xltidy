@@ -13,7 +13,13 @@ from xltidy.book import (
     Visibility,
 )
 from xltidy.detect import FileType
-from xltidy.inspection import RequestError, render, show_cells, summarize
+from xltidy.inspection import (
+    RequestError,
+    list_sheets,
+    render,
+    show_cells,
+    summarize,
+)
 
 
 def make_sheet(name="Data", rows=3, columns=3, position=1, text="value"):
@@ -224,3 +230,72 @@ def test_special_sheets():
     assert '"Chart", a chart without cells' in output
     assert '"Empty", empty' in output
     assert "No cells." in render(show_cells(book, "Empty", None))
+
+
+@pytest.mark.parametrize(
+    ("wanted", "expected"),
+    [
+        ("1", "First"),
+        ("3", "Last"),
+        ("-1", "Last"),
+        ("-3", "First"),
+        ("sheet2", "Middle"),
+        ("SHEET-1", "Last"),
+        ("Middle", "Middle"),
+        ("middle", "Middle"),
+    ],
+)
+def test_sheet_by_name_or_position(wanted, expected):
+    names = ("First", "Middle", "Last")
+    book = make_book(*(make_sheet(n, position=i) for i, n in enumerate(names, 1)))
+
+    data = show_cells(book, wanted, None)
+
+    assert data["sheets"][0]["name"] == expected
+    assert data["warnings"] == []
+
+
+@pytest.mark.parametrize("wanted", ["0", "4", "-4", "sheet4", "sheet0"])
+def test_position_that_does_not_exist(wanted):
+    book = make_book(*(make_sheet(n) for n in "ABC"))
+
+    with pytest.raises(RequestError, match="The file has 3"):
+        show_cells(book, wanted, None)
+
+
+def test_a_name_that_looks_like_a_position_wins():
+    book = make_book(make_sheet("2"), make_sheet("Sheet1"), make_sheet("2005"))
+
+    by_number = show_cells(book, "2", None)
+    by_word = show_cells(book, "sheet1", None)
+    year = show_cells(book, "2005", None)
+
+    assert by_number["sheets"][0]["name"] == "2"
+    assert "in that position is 'Sheet1'" in by_number["warnings"][0]["message"]
+    assert by_word["sheets"][0]["name"] == "Sheet1"
+    assert "in that position is '2'" in by_word["warnings"][0]["message"]
+    # There is no position 2005, so there is nothing to warn about.
+    assert year["sheets"][0]["name"] == "2005"
+    assert year["warnings"] == []
+
+
+def test_list_sheets():
+    hidden = make_sheet("Secret", position=2)
+    hidden.visibility = Visibility.HIDDEN
+    book = make_book(
+        make_sheet("Data"),
+        hidden,
+        Sheet("Chart", 3, is_chart=True),
+        Sheet("Empty", 4),
+    )
+
+    data = list_sheets(book)
+
+    assert data["count"] == 4
+    assert render(data).splitlines() == [
+        "report.xlsx (.xlsx), 4 sheets",
+        '  1: "Data", A1:C3, 9 cells',
+        '  2: "Secret", A1:C3, 9 cells, hidden',
+        '  3: "Chart", chart',
+        '  4: "Empty", empty',
+    ]
