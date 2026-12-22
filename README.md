@@ -116,6 +116,8 @@ Reports often hide earlier periods of the same table, only to print less. They a
 
 If the recipe does neither, the check fails. When a table has rows that use hidden cells, xltidy adds a column `hidden_in_excel` with true or false, so you can filter them. To have its name in another language, use `Table(name, rows, hidden_column="oculto_en_excel")`.
 
+The preview of macOS (Quick Look, the space bar in Finder) shows true and false cells as empty. The values are in the file: open it in Excel to see them.
+
 If only part of a merged range is hidden, Excel still shows its value, so it does not count as hidden.
 
 ### Run a recipe
@@ -198,7 +200,7 @@ Una receta es un archivo de Python con una función que convierte un tipo de Exc
 
 La receta elige los nombres de las tablas, que son las hojas del archivo guardado, y de sus columnas. Deben estar en el idioma del archivo, describir el contenido y no llevar el año: `exportaciones`, no `tabla1` ni `exportaciones_2024`. Usa minúsculas sin tildes ni ñ (`anio`), números y `_`. xltidy avisa si un nombre no cumple esto último, pero lo guarda igual.
 
-Los reportes suelen ocultar años anteriores de la misma tabla, pero también cálculos auxiliares y copias. xltidy no puede saber cuál es el caso, así que la receta debe decidir. `xltidy inspect` dice dónde está lo oculto, cuántas celdas tiene y si se parece a la tabla visible de al lado. Si continúa la tabla visible, la receta lo incluye con `book.with_hidden()`. Si no, lo descarta con un motivo. Si no hace ninguna de las dos cosas, la comprobación falla. Cuando una tabla tiene filas que usan celdas ocultas, xltidy agrega una columna con verdadero o falso para poder filtrarlas. Se llama `hidden_in_excel`, y la receta puede cambiarle el nombre: `Table(nombre, filas, hidden_column="oculto_en_excel")`.
+Los reportes suelen ocultar años anteriores de la misma tabla, pero también cálculos auxiliares y copias. xltidy no puede saber cuál es el caso, así que la receta debe decidir. `xltidy inspect` dice dónde está lo oculto, cuántas celdas tiene y si se parece a la tabla visible de al lado. Si continúa la tabla visible, la receta lo incluye con `book.with_hidden()`. Si no, lo descarta con un motivo. Si no hace ninguna de las dos cosas, la comprobación falla. Cuando una tabla tiene filas que usan celdas ocultas, xltidy agrega una columna con verdadero o falso para poder filtrarlas. Se llama `hidden_in_excel`, y la receta puede cambiarle el nombre: `Table(nombre, filas, hidden_column="oculto_en_excel")`. La vista previa de macOS (la barra espaciadora en Finder) muestra vacías las celdas de verdadero y falso, pero los valores están en el archivo: ábrelo en Excel para verlos.
 
 Para ejecutar una receta y guardar las tablas:
 
