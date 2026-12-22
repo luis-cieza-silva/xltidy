@@ -85,7 +85,8 @@ def test_gives_the_same_result_as_xlsx(tmp_path, write, date_1904):
     assert values(xls.sheets[0])["B17"] == (timedelta(hours=30), CellType.DATE)
     # XlsxWriter also asks for a recalculation, which .xls cannot say.
     assert xls.warnings == xlsx.warnings[:1]
-    assert "not possible dates (B18)" in xls.warnings[0]
+    assert "not possible dates" in xls.warnings[0].message
+    assert xls.warnings[0].cells == ("B18",)
 
 
 def test_formula_with_saved_result(write):
@@ -108,7 +109,8 @@ def test_formula_that_may_not_be_calculated_gives_a_warning(write):
 
     assert book.sheets[0].cells == {}
     assert len(book.warnings) == 1
-    assert "'Data': 1 cells hold empty text (A1)" in book.warnings[0]
+    assert "empty text" in book.warnings[0].message
+    assert book.warnings[0].cells == ("A1",)
 
 
 @pytest.mark.parametrize(

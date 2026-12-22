@@ -5,9 +5,8 @@ from collections import defaultdict
 from collections.abc import Callable
 from functools import cache
 
-from xltidy.book import CellType, Range, Sheet
+from xltidy.book import BookWarning, CellType, Range, Sheet
 
-_MAX_EXAMPLES = 5
 # In points. The smallest readable text needs about 5.
 _MIN_READABLE_HEIGHT = 5
 # Parts of a number format that are not digits: "text", \x, _x, *x and [Red].
@@ -22,17 +21,18 @@ def simplify_number(number: int | float) -> int | float:
     return int(number) if is_whole and abs(number) < 2**53 else number
 
 
-def list_examples(coordinates: list[str]) -> str:
-    shown = ", ".join(coordinates[:_MAX_EXAMPLES])
-    return f"{shown}, ..." if len(coordinates) > _MAX_EXAMPLES else shown
-
-
-def impossible_dates_warning(sheet_name: str, coordinates: list[str]) -> str:
-    return (
-        f"Sheet {sheet_name!r}: {len(coordinates)} cells have a date format but "
-        f"are not possible dates ({list_examples(coordinates)}). "
-        "They are read as numbers."
+def impossible_dates_warnings(sheet: Sheet, cells: list[str]) -> list[BookWarning]:
+    return cell_warnings(
+        sheet,
+        cells,
+        "These cells have a date format but are not possible dates. "
+        "They are read as numbers.",
     )
+
+
+def cell_warnings(sheet: Sheet, cells: list[str], message: str) -> list[BookWarning]:
+    """Return one warning about these cells, or none if there are no cells."""
+    return [BookWarning(message, sheet.name, tuple(cells))] if cells else []
 
 
 @cache
@@ -44,7 +44,7 @@ def find_divisor(number_format: str) -> int:
     return 1000 ** len(commas[1]) if commas else 1
 
 
-def scaled_numbers_warnings(sheet: Sheet) -> list[str]:
+def scaled_numbers_warnings(sheet: Sheet) -> list[BookWarning]:
     """Warn about numbers that are not what a person sees in Excel."""
     scaled = defaultdict(list)
     for cell in sheet.cells.values():
@@ -53,9 +53,13 @@ def scaled_numbers_warnings(sheet: Sheet) -> list[str]:
             if divisor > 1:
                 scaled[divisor].append(cell.coordinate)
     return [
-        f"Sheet {sheet.name!r}: Excel shows {len(coordinates)} numbers divided by "
-        f"{divisor:,} ({list_examples(coordinates)}). The values here are not divided, "
-        'so a unit such as "thousands" in the title does not apply to them.'
+        BookWarning(
+            f"Excel shows these numbers divided by {divisor:,}. The values here are "
+            'not divided, so a unit such as "thousands" in the title does not apply '
+            "to them.",
+            sheet.name,
+            tuple(coordinates),
+        )
         for divisor, coordinates in sorted(scaled.items())
     ]
 
@@ -67,7 +71,7 @@ def add_layout(
     is_row_hidden: Callable[[int], bool],
     is_column_hidden: Callable[[int], bool],
     row_heights: dict[int, float],
-) -> list[str]:
+) -> list[BookWarning]:
     """Add merged ranges and hidden rows and columns to a sheet with its cells.
 
     Return warnings about content that a person would not see in Excel.
@@ -82,30 +86,20 @@ def add_layout(
     sheet.hidden_columns = {column for column in columns if is_column_hidden(column)}
 
     hidden, tiny = [], []
-    for (row, column), cell in sheet.cells.items():
-        if row in sheet.hidden_rows or column in sheet.hidden_columns:
+    for (row, _), cell in sheet.cells.items():
+        if sheet.is_hidden(cell):
             hidden.append(cell.coordinate)
         elif row_heights.get(row, _MIN_READABLE_HEIGHT) < _MIN_READABLE_HEIGHT:
             tiny.append(cell.coordinate)
-    covered = _find_covered(sheet)
-
-    messages = []
-    if hidden:
-        messages.append(
-            f"Sheet {sheet.name!r}: {len(hidden)} of {len(sheet.cells)} cells with "
-            f"content are in hidden rows or columns ({list_examples(hidden)})."
-        )
-    if tiny:
-        messages.append(
-            f"Sheet {sheet.name!r}: {len(tiny)} cells are in rows too short to read "
-            f"({list_examples(tiny)})."
-        )
-    if covered:
-        messages.append(
-            f"Sheet {sheet.name!r}: {len(covered)} cells have content covered by a "
-            f"merged range ({list_examples(covered)})."
-        )
-    return messages
+    return [
+        *cell_warnings(sheet, hidden, "This content is in hidden rows or columns."),
+        *cell_warnings(sheet, tiny, "This content is in rows too short to read."),
+        *cell_warnings(
+            sheet,
+            _find_covered(sheet),
+            "This content is covered by a merged range, so Excel does not show it.",
+        ),
+    ]
 
 
 def _find_covered(sheet: Sheet) -> list[str]:

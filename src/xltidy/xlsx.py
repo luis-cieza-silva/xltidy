@@ -18,13 +18,14 @@ from openpyxl.worksheet._reader import WorkSheetParser
 
 from xltidy._shared import (
     add_layout,
-    impossible_dates_warning,
-    list_examples,
+    cell_warnings,
+    impossible_dates_warnings,
     scaled_numbers_warnings,
     simplify_number,
 )
 from xltidy.book import (
     Book,
+    BookWarning,
     Cell,
     CellType,
     CellValue,
@@ -33,6 +34,7 @@ from xltidy.book import (
     Sheet,
     Visibility,
 )
+from xltidy.detect import FileType
 
 _VISIBILITY = {
     "visible": Visibility.VISIBLE,
@@ -62,7 +64,7 @@ def read_xlsx(path: Path) -> Book:
 def _read(file: BinaryIO, name: str) -> Book:
     # openpyxl gives either the saved values or the formulas, so read twice.
     formulas = _find_formulas(file)
-    book = Book(name, sheets=[])
+    book = Book(name, FileType.XLSX, sheets=[])
 
     reader = _open(file, saved_values=True)
     with closing(reader.wb) as workbook:
@@ -143,7 +145,9 @@ def _stored_cells(source, layout: dict | None = None) -> Iterator[dict]:
         layout["format"] = getattr(parser, "sheet_format", None)
 
 
-def _read_cells(source, sheet: Sheet, formulas: set[tuple[int, int]]) -> list[str]:
+def _read_cells(
+    source, sheet: Sheet, formulas: set[tuple[int, int]]
+) -> list[BookWarning]:
     """Fill the sheet and return the warnings about its cells."""
     workbook = source.parent
 
@@ -173,17 +177,16 @@ def _read_cells(source, sheet: Sheet, formulas: set[tuple[int, int]]) -> list[st
             if cell.type is CellType.NOT_CALCULATED:
                 not_calculated.append(cell.coordinate)
 
-    messages = []
-    if not_calculated:
-        messages.append(
-            f"Sheet {sheet.name!r}: {len(not_calculated)} formulas have no saved "
-            f"value ({list_examples(not_calculated)}). "
-            "Open the file in Excel and save it."
-        )
-    impossible = _restore_impossible_dates(sheet, caught)
-    if impossible:
-        messages.append(impossible_dates_warning(sheet.name, impossible))
-    return messages + scaled_numbers_warnings(sheet) + _read_layout(layout, sheet)
+    return [
+        *cell_warnings(
+            sheet,
+            not_calculated,
+            "These formulas have no saved value. Open the file in Excel and save it.",
+        ),
+        *impossible_dates_warnings(sheet, _restore_impossible_dates(sheet, caught)),
+        *scaled_numbers_warnings(sheet),
+        *_read_layout(layout, sheet),
+    ]
 
 
 def _convert(stored: dict, *, is_formula: bool) -> tuple[CellValue, CellType] | None:
@@ -210,7 +213,7 @@ def _convert(stored: dict, *, is_formula: bool) -> tuple[CellValue, CellType] | 
     return value, cell_type
 
 
-def _read_layout(layout: dict, sheet: Sheet) -> list[str]:
+def _read_layout(layout: dict, sheet: Sheet) -> list[BookWarning]:
     merged = []
     for block in layout["merged"].mergeCell if layout["merged"] else ():
         first_column, first_row, last_column, last_row = range_boundaries(block.ref)
@@ -271,17 +274,20 @@ def _asks_to_recalculate(reader: ExcelReader) -> bool:
     return calculation is not None and _is_on(calculation.get("fullCalcOnLoad"))
 
 
-def _warn_about_placeholders(book: Book, formulas: dict[str, set]) -> list[str]:
+def _warn_about_placeholders(book: Book, formulas: dict[str, set]) -> list[BookWarning]:
     """Warn when the saved results of formulas may be placeholders, such as 0."""
-    saved = sum(
-        sheet.cells[position].type is not CellType.NOT_CALCULATED
-        for sheet in book.sheets
-        for position in formulas.get(sheet.name, ())
-        if position in sheet.cells
-    )
-    if not saved:
-        return []
-    return [
-        f"The file asks to be recalculated when opened, so the values of {saved} "
-        "formulas may be wrong. Open the file in Excel and save it."
-    ]
+    found = []
+    for sheet in book.sheets:
+        saved = [
+            sheet.cells[position].coordinate
+            for position in sorted(formulas.get(sheet.name, ()))
+            if position in sheet.cells
+            and sheet.cells[position].type is not CellType.NOT_CALCULATED
+        ]
+        found += cell_warnings(
+            sheet,
+            saved,
+            "The file asks to be recalculated when opened, so the results of these "
+            "formulas may be wrong. Open the file in Excel and save it.",
+        )
+    return found

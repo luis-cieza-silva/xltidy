@@ -6,6 +6,8 @@ from enum import StrEnum
 
 from openpyxl.utils import get_column_letter
 
+from xltidy.detect import FileType
+
 
 class ReadError(Exception):
     """The file cannot be read. The message is meant for the user."""
@@ -87,6 +89,10 @@ class Sheet:
     hidden_rows: set[int] = field(default_factory=set)
     hidden_columns: set[int] = field(default_factory=set)
 
+    def is_hidden(self, cell: Cell) -> bool:
+        """Tell whether the row or the column of the cell is hidden."""
+        return cell.row in self.hidden_rows or cell.column in self.hidden_columns
+
     @property
     def used_range(self) -> Range | None:
         """The smallest range that covers every cell with content."""
@@ -97,9 +103,19 @@ class Sheet:
         return Range(min(rows), min(columns), max(rows), max(columns))
 
 
+@dataclass(frozen=True, slots=True)
+class BookWarning:
+    """Something the user must know before trusting the values."""
+
+    # Without the sheet or the cells, so equal warnings can be shown together.
+    message: str
+    sheet: str | None = None
+    cells: tuple[str, ...] = ()
+
+
 @dataclass(slots=True)
 class Book:
     name: str
+    file_type: FileType
     sheets: list[Sheet]
-    # What the user must know before trusting the values.
-    warnings: list[str] = field(default_factory=list)
+    warnings: list[BookWarning] = field(default_factory=list)
