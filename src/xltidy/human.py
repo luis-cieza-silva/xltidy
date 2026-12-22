@@ -219,6 +219,12 @@ class Screen:
             if hidden := sum("hidden" in cell for cell in data["cells"]):
                 text = f"Cells here that Excel hides, shown in gray: {hidden:,}."
                 self._print(text, style="yellow")
+            invisible = sum(
+                "invisible" in cell and "hidden" not in cell for cell in data["cells"]
+            )
+            if invisible:
+                text = "Cells here with the color of their background, shown in gray"
+                self._print(f"{text}: {invisible:,}.", style="yellow")
         else:
             self._print("  There are none.\n")
         if "omitted" in data:
@@ -394,7 +400,7 @@ class Screen:
                 text = set_cell_size(text, width - 1) + self._symbols("…")[:1]
             space = " " * (width - cell_len(text))
             style = "bold" if cell.get("bold") else ""
-            if cell.get("hidden"):
+            if cell.get("hidden") or cell.get("invisible"):
                 style += " dim italic"
             line.append("  ")
             line.append(text + space if is_text else space + text, style=style.strip())

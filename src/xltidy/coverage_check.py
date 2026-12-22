@@ -31,6 +31,11 @@ _NOTHING = "The recipe discards cells that have no content."
 _NUMBERS = "The recipe discards numbers. Check the reason."
 _HIDDEN_USED = "The tables have content that Excel hides. A column marks its rows."
 
+_INVISIBLE_USED = (
+    "The tables have content with the color of its background, so Excel may not show "
+    "it. Check that it is not a leftover."
+)
+
 _NUMBER_AS_TEXT = re.compile(r"[(−-]?\s*\d[\d.,'\s]*%?\)?")
 _MAX_SHEETS = 30
 _MAX_REASONS = 10
@@ -165,6 +170,9 @@ def _check_sheet(
     tell(report.warn, _NUMBERS, numbers)
     if shown := used & hidden:
         report.warn(_HIDDEN_USED, f"{quote(sheet.name)}: {_count_cells(len(shown))}")
+
+    invisible = {p for p in used - hidden if sheet.cells[p].is_invisible}
+    tell(report.warn, _INVISIBLE_USED, invisible)
 
     return SheetCoverage(
         sheet.name,

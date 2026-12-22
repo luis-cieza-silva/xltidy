@@ -10,7 +10,7 @@ A harness that helps an AI agent turn hard-to-read Excel files into tidy tables.
 xltidy inspect report.xlsx
 ```
 
-Shows the sheets of an `.xlsx` or `.xls` file, the first rows of one of them placed as in Excel, and warnings about anything that could lead to wrong data, such as hidden rows or numbers that Excel shows divided by 1,000.
+Shows the sheets of an `.xlsx` or `.xls` file, the first rows of one of them placed as in Excel, and warnings about anything that could lead to wrong data, such as hidden rows, text with the color of its background, or numbers that Excel shows divided by 1,000.
 
 To see only how many sheets it has, all the cells of a sheet, or some of them:
 
@@ -120,6 +120,8 @@ The preview of macOS (Quick Look, the space bar in Finder) shows true and false 
 
 If only part of a merged range is hidden, Excel still shows its value, so it does not count as hidden.
 
+Text with the color of its background, such as white on white, does not count as hidden either, because a conditional format or a table style can make it visible. `inspect` warns about it and marks it, and `check` warns if a table uses it. A color that is only similar gives no warning.
+
 ### Run a recipe
 
 To run it and save the tables:
@@ -190,7 +192,7 @@ xltidy inspect reporte.xlsx
 xltidy inspect reporte.xlsx --sheet "Cuadro 1" --range A1:F40
 ```
 
-El primer comando resume un `.xlsx` o `.xls`: las hojas, las primeras filas de una de ellas y avisos sobre lo que podría llevar a datos incorrectos, como filas ocultas o cifras que Excel muestra divididas entre mil. El segundo muestra las celdas de una hoja o un rango. La hoja se elige por nombre o por posición: `1` o `sheet1` es la primera y `-1` o `sheet-1`, la última. Con `--list-sheets` solo se ve cuántas hojas hay y cuáles son.
+El primer comando resume un `.xlsx` o `.xls`: las hojas, las primeras filas de una de ellas y avisos sobre lo que podría llevar a datos incorrectos, como filas ocultas, texto del color de su fondo o cifras que Excel muestra divididas entre mil. El segundo muestra las celdas de una hoja o un rango. La hoja se elige por nombre o por posición: `1` o `sheet1` es la primera y `-1` o `sheet-1`, la última. Con `--list-sheets` solo se ve cuántas hojas hay y cuáles son.
 
 xltidy lee archivos `.xlsx` y `.xls`. Si el archivo es `.xlsm`, `.xlsb` u `.ods`, o tiene contraseña, el error lo dice y explica cómo obtener una copia que sí pueda leer. Mira el contenido, así que no importa si la extensión está mal.
 
@@ -203,6 +205,8 @@ Una receta es un archivo de Python con una función que convierte un tipo de Exc
 La receta elige los nombres de las tablas, que son las hojas del archivo guardado, y de sus columnas. Deben estar en el idioma del archivo, describir el contenido y no llevar el año: `exportaciones`, no `tabla1` ni `exportaciones_2024`. Usa minúsculas sin tildes ni ñ (`anio`), números y `_`. xltidy avisa si un nombre no cumple esto último, pero lo guarda igual.
 
 Los reportes suelen ocultar años anteriores de la misma tabla, pero también cálculos auxiliares y copias. xltidy no puede saber cuál es el caso, así que la receta debe decidir. `xltidy inspect` dice dónde está lo oculto, cuántas celdas tiene y si se parece a la tabla visible de al lado. Si continúa la tabla visible, la receta lo incluye con `book.with_hidden()`. Si no, lo descarta con un motivo. Si no hace ninguna de las dos cosas, la comprobación falla. Cuando una tabla tiene filas que usan celdas ocultas, xltidy agrega una columna con verdadero o falso para poder filtrarlas. Se llama `hidden_in_excel`, y la receta puede cambiarle el nombre: `Table(nombre, filas, hidden_column="oculto_en_excel")`. La vista previa de macOS (la barra espaciadora en Finder) muestra vacías las celdas de verdadero y falso, pero los valores están en el archivo: ábrelo en Excel para verlos.
+
+El texto del color de su fondo, como blanco sobre blanco, no cuenta como oculto, porque un formato condicional o un estilo de tabla puede hacerlo visible. `inspect` avisa y lo marca, y `check` avisa si una tabla lo usa. Si los colores solo se parecen, no hay aviso.
 
 Para ejecutar una receta y guardar las tablas:
 

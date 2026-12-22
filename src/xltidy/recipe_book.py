@@ -72,6 +72,11 @@ class RecipeCell:
         return self.source.number_format
 
     @property
+    def is_invisible(self) -> bool:
+        """Whether its text has the color of its background, such as white on white."""
+        return self.source.is_invisible
+
+    @property
     def origin(self) -> str:
         """Where the cell is, such as "Table 1!C7"."""
         return f"{self.sheet}!{self.source.coordinate}"

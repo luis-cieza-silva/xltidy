@@ -103,15 +103,22 @@ def add_layout(
         )
     }
 
-    hidden, tiny = [], []
+    hidden, tiny, invisible = [], [], []
     for (row, _), cell in sheet.cells.items():
         if sheet.is_hidden(cell):
             hidden.append(cell.coordinate)
         elif row_heights.get(row, _MIN_READABLE_HEIGHT) < _MIN_READABLE_HEIGHT:
             tiny.append(cell.coordinate)
+        elif cell.is_invisible and str(cell.value).strip():
+            invisible.append(cell.coordinate)
     return [
         *cell_warnings(sheet, hidden, HIDDEN_WARNING),
         *cell_warnings(sheet, tiny, "This content is in rows too short to read."),
+        *cell_warnings(
+            sheet,
+            invisible,
+            "This content has the color of its background, so Excel may not show it.",
+        ),
         *cell_warnings(
             sheet,
             _find_covered(sheet),

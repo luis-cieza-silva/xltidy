@@ -34,6 +34,7 @@ from xltidy.book import (
     Sheet,
     Visibility,
 )
+from xltidy.colors import XlsxColors
 from xltidy.detect import FileType
 
 _VISIBILITY = {
@@ -151,9 +152,10 @@ def _read_cells(
 ) -> list[BookWarning]:
     """Fill the sheet and return the warnings about its cells."""
     workbook = source.parent
+    colors = XlsxColors(workbook.loaded_theme, workbook._colors)
 
     @cache
-    def read_style(index: int) -> tuple[bool, int, str]:
+    def read_style(index: int) -> tuple[bool, int, str, bool]:
         style = workbook._cell_styles[index]
         font = workbook._fonts[style.fontId]
         alignment = workbook._alignments[style.alignmentId]
@@ -162,7 +164,12 @@ def _read_cells(
         else:
             custom = style.numFmtId - BUILTIN_FORMATS_MAX_SIZE
             number_format = workbook._number_formats[custom]
-        return bool(font.b), int(alignment.indent or 0), number_format
+        return (
+            bool(font.b),
+            int(alignment.indent or 0),
+            number_format,
+            colors.hides_text(font, workbook._fills[style.fillId]),
+        )
 
     layout = {}
     not_calculated = []
