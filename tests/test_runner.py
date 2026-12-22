@@ -1,14 +1,16 @@
 import json
+import sys
+import time
 
 import pytest
 from typer.testing import CliRunner
 
-from xltidy import cli, sandbox
+from xltidy import _docker, _process, cli
 from xltidy.cli import app
 from xltidy.recipe import Result, Table, Value
-from xltidy.sandbox import SandboxError, _read_answer, run_recipe
+from xltidy.runner import RunError, _read_answer, run_recipe
 
-from .test_in_container import RECIPE
+from .test_program import RECIPE
 
 VALID = Result([Table("data", [{"a": Value(1, "Data!A1")}])])
 
@@ -48,7 +50,7 @@ def test_answer_with_a_result():
     ],
 )
 def test_answers_without_a_result(output, message):
-    with pytest.raises(SandboxError) as error:
+    with pytest.raises(RunError) as error:
         _read_answer(output)
 
     assert message in str(error.value)
@@ -58,7 +60,7 @@ def test_messages_cannot_control_the_terminal():
     message = "\x1b[2J\x1b]0;title\x07 fake {braces}"
     output = json.dumps({"status": "crashed", "message": message}).encode() + b"\n"
 
-    with pytest.raises(SandboxError) as error:
+    with pytest.raises(RunError) as error:
         _read_answer(output)
 
     assert "\x1b" not in str(error.value)
@@ -66,11 +68,11 @@ def test_messages_cannot_control_the_terminal():
     assert "{braces}" in str(error.value)
 
 
-def test_never_runs_without_docker(monkeypatch, xlsx_file, recipe):
+def test_docker_option_never_runs_without_docker(monkeypatch, xlsx_file, recipe):
     monkeypatch.setenv("PATH", "")
 
     result = CliRunner().invoke(
-        app, ["check", str(xlsx_file), "--recipe", str(recipe("return 1"))]
+        app, ["check", str(xlsx_file), "--recipe", str(recipe("return 1")), "--docker"]
     )
 
     assert result.exit_code == 1
@@ -79,15 +81,90 @@ def test_never_runs_without_docker(monkeypatch, xlsx_file, recipe):
 
 
 def test_docker_that_is_not_running(monkeypatch, xlsx_file, recipe):
-    monkeypatch.setattr(sandbox.shutil, "which", lambda name: name)
+    monkeypatch.setattr(_docker.shutil, "which", lambda name: name)
     monkeypatch.setattr(
-        sandbox,
+        _docker,
         "_docker",
-        lambda *args, **kwargs: sandbox.subprocess.CompletedProcess(args, 1),
+        lambda *args, **kwargs: _docker.subprocess.CompletedProcess(args, 1),
     )
 
-    with pytest.raises(SandboxError, match="Docker is not running"):
-        run_recipe(xlsx_file, recipe("return 1"))
+    with pytest.raises(RunError, match="Docker is not running"):
+        run_recipe(xlsx_file, recipe("return 1"), use_docker=True)
+
+
+# On this computer, without Docker.
+
+
+def test_check_works_without_docker(monkeypatch, tmp_path, xlsx_file):
+    monkeypatch.setenv("PATH", "")
+    path = tmp_path / "recipe.py"
+    path.write_text(RECIPE)
+
+    result = CliRunner().invoke(app, ["check", str(xlsx_file), "--recipe", str(path)])
+
+    assert result.exit_code == 0, result.stderr
+    assert "every value is in the cells it cites" in result.stdout
+    assert "without isolation" in result.stderr
+    assert "Warning" not in result.stderr
+
+
+def test_a_recipe_with_concerns_warns_and_still_runs(tmp_path, xlsx_file):
+    path = tmp_path / "recipe.py"
+    path.write_text("import platform\n" + RECIPE)
+
+    result = CliRunner().invoke(app, ["check", str(xlsx_file), "--recipe", str(path)])
+
+    assert result.exit_code == 0, result.stderr
+    assert "Line 1: imports 'platform'" in result.stderr
+
+
+def test_environment_variables_do_not_reach_the_recipe(monkeypatch, xlsx_file, recipe):
+    monkeypatch.setenv("MY_API_KEY", "secret")
+    body = "import os\nraise Exception(sorted(os.environ), os.getcwd())"
+
+    with pytest.raises(RunError) as error:
+        run_recipe(xlsx_file, recipe(body))
+
+    assert "Exception: (" in str(error.value)
+    assert "MY_API_KEY" not in str(error.value)
+    assert "PATH" not in str(error.value)
+
+
+def test_a_local_recipe_that_never_ends_is_stopped(xlsx_file, recipe):
+    with pytest.raises(RunError, match="stopped after 1 seconds"):
+        run_recipe(xlsx_file, recipe("while True: pass"), timeout=1)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="needs process groups")
+def test_what_a_recipe_starts_is_stopped_too(tmp_path, xlsx_file, recipe):
+    mark = tmp_path / "mark"
+    # Writes the file after two seconds, unless it is stopped before.
+    child = f"import time; time.sleep(2); open({str(mark)!r}, 'w')"
+    body = (
+        f"import subprocess, sys\nsubprocess.Popen([sys.executable, '-c', {child!r}])"
+    )
+
+    with pytest.raises(RunError):
+        run_recipe(xlsx_file, recipe(body + "\nwhile True: pass"), timeout=1)
+
+    time.sleep(1.5)
+    assert not mark.exists()
+
+
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        ("import os\nos._exit(0)", "stopped without a result"),
+        ("book.find_sheet('Other')", "not what the recipe expects"),
+        ("return 5", "invalid result"),
+        ("1 / 0", "ZeroDivisionError"),
+    ],
+)
+def test_local_failures(xlsx_file, recipe, body, message):
+    with pytest.raises(RunError) as error:
+        run_recipe(xlsx_file, recipe(body))
+
+    assert message in str(error.value)
 
 
 @pytest.mark.parametrize(("value", "exit_code"), [("Region", 0), ("Lima", 1)])
@@ -112,7 +189,7 @@ def test_check_compares_the_result(monkeypatch, xlsx_file, recipe, value, exit_c
 def left_behind(monkeypatch):
     """Return a function that lists the containers of this test that still exist."""
     names = []
-    new_name = sandbox._new_name
+    new_name = _docker._new_name
 
     def _new_name():
         names.append(new_name())
@@ -120,10 +197,10 @@ def left_behind(monkeypatch):
 
     def _left_behind():
         assert names
-        listed = sandbox._docker("ps", "--all", "--format", "{{.Names}}")
+        listed = _docker._docker("ps", "--all", "--format", "{{.Names}}")
         return set(names) & set(listed.stdout.decode().split())
 
-    monkeypatch.setattr(sandbox, "_new_name", _new_name)
+    monkeypatch.setattr(_docker, "_new_name", _new_name)
     return _left_behind
 
 
@@ -132,7 +209,9 @@ def test_check_command(tmp_path, xlsx_file, left_behind):
     path = tmp_path / "recipe.py"
     path.write_text(RECIPE)
 
-    result = CliRunner().invoke(app, ["check", str(xlsx_file), "--recipe", str(path)])
+    result = CliRunner().invoke(
+        app, ["check", str(xlsx_file), "--recipe", str(path), "--docker"]
+    )
 
     assert result.exit_code == 0, result.stderr
     assert "Table 'data': 1 rows ('text', 'file')" in result.stdout
@@ -145,7 +224,9 @@ def test_check_command_with_a_wrong_value(tmp_path, xlsx_file):
     path = tmp_path / "recipe.py"
     path.write_text(RECIPE.replace("Value(cell.text, cell)", "Value('Lima', cell)"))
 
-    result = CliRunner().invoke(app, ["check", str(xlsx_file), "--recipe", str(path)])
+    result = CliRunner().invoke(
+        app, ["check", str(xlsx_file), "--recipe", str(path), "--docker"]
+    )
 
     assert result.exit_code == 1
     assert "'Lima' cites 'Sheet1!A1', which has 'Region'" in result.stdout
@@ -172,8 +253,8 @@ def test_check_command_with_a_wrong_value(tmp_path, xlsx_file):
     ],
 )
 def test_what_a_recipe_cannot_do(xlsx_file, recipe, body, message, left_behind):
-    with pytest.raises(SandboxError) as error:
-        run_recipe(xlsx_file, recipe(body))
+    with pytest.raises(RunError) as error:
+        run_recipe(xlsx_file, recipe(body), use_docker=True)
 
     assert message in str(error.value)
     assert left_behind() == set()
@@ -193,8 +274,8 @@ raise Exception(
 """
     before = xlsx_file.read_bytes()
 
-    with pytest.raises(SandboxError) as error:
-        run_recipe(xlsx_file, recipe(body.strip()))
+    with pytest.raises(RunError) as error:
+        run_recipe(xlsx_file, recipe(body.strip()), use_docker=True)
 
     text = str(error.value)
     assert "'user:', 65534, 'mounts:', [], 'secret:', None" in text
@@ -204,15 +285,15 @@ raise Exception(
 
 @pytest.mark.docker
 def test_a_recipe_that_never_ends_is_stopped(xlsx_file, recipe, left_behind):
-    with pytest.raises(SandboxError, match="stopped after 3 seconds"):
-        run_recipe(xlsx_file, recipe("while True: pass"), timeout=3)
+    with pytest.raises(RunError, match="stopped after 3 seconds"):
+        run_recipe(xlsx_file, recipe("while True: pass"), use_docker=True, timeout=3)
 
     assert left_behind() == set()
 
 
 @pytest.mark.docker
 def test_output_has_a_limit(monkeypatch, xlsx_file, recipe, left_behind):
-    monkeypatch.setattr(sandbox, "_MAX_OUTPUT", 1_000_000)
+    monkeypatch.setattr(_process, "_MAX_OUTPUT", 1_000_000)
     # Look for the real output, which is not the one that print uses.
     body = """
 import os
@@ -224,8 +305,8 @@ while True:
             pass
 """.strip()
 
-    with pytest.raises(SandboxError, match="more than the 1 MB"):
-        run_recipe(xlsx_file, recipe(body), timeout=30)
+    with pytest.raises(RunError, match="more than the 1 MB"):
+        run_recipe(xlsx_file, recipe(body), use_docker=True, timeout=30)
 
     assert left_behind() == set()
 
@@ -237,14 +318,14 @@ def test_what_the_recipe_prints_does_not_break_the_result(tmp_path, xlsx_file):
         RECIPE.replace("    cell =", "    print('x' * 500_000)\n    cell =")
     )
 
-    assert run_recipe(xlsx_file, path).tables[0].name == "data"
+    assert run_recipe(xlsx_file, path, use_docker=True).tables[0].name == "data"
 
 
 @pytest.mark.docker
 def test_too_many_processes(xlsx_file, recipe, left_behind):
     body = "import subprocess\n[subprocess.Popen(['sleep', '60']) for _ in range(200)]"
 
-    with pytest.raises(SandboxError, match="Resource temporarily unavailable"):
-        run_recipe(xlsx_file, recipe(body), timeout=30)
+    with pytest.raises(RunError, match="Resource temporarily unavailable"):
+        run_recipe(xlsx_file, recipe(body), use_docker=True, timeout=30)
 
     assert left_behind() == set()

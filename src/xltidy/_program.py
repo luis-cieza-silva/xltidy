@@ -1,7 +1,7 @@
-"""Run a recipe. This is the program that starts inside the container.
+"""Run a recipe. This is the program that starts in another process or container.
 
 It receives the recipe and the workbook through standard input and answers through
-standard output, so the container needs no access to any folder of the user.
+standard output, so a container needs no access to any folder of the user.
 """
 
 import importlib.util

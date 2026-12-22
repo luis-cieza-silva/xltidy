@@ -81,15 +81,23 @@ def transform(book):
 
 Every value says which cell it came from, so it can be checked against the file. Searches fail if the text is missing or appears more than once, and they skip hidden content.
 
-To run a recipe, start [Docker](https://docs.docker.com/get-started/get-docker/) and use:
+To run it:
 
 ```
 xltidy check report.xlsx --recipe recipe.py
 ```
 
-The first time, xltidy builds a Docker image on your computer, which downloads Python and takes longer. The recipe runs in a container without network, without access to your folders, and with limits on time (2 minutes), memory (2 GB) and processes. There is no option to run it without Docker.
+The recipe runs on your computer, in a separate process that does not receive your environment variables and stops after 2 minutes. This is not isolation: a recipe can do anything you can do. Before running it, xltidy warns about code that recipes do not usually need, such as `import os` or `open`. The warning does not stop the recipe and can miss things, so the decision is yours.
 
-Then `check` reads the file again, outside the container, and compares each value with the cells it cites:
+If the file or the recipe comes from someone you do not know, run it isolated in [Docker](https://docs.docker.com/get-started/get-docker/):
+
+```
+xltidy check report.xlsx --recipe recipe.py --docker
+```
+
+The container has no network, cannot see your folders, and has limits on time, memory (2 GB) and processes. The first time, xltidy builds a Docker image, which downloads Python and takes longer.
+
+Then `check` reads the file again, outside the recipe, and compares each value with the cells it cites:
 
 - **Accepted:** text to number or date, joined line breaks and cells, part of a text (`2026A` into `2026` and `A`), and the number format of the cell.
 - **Rejected:** figures that are not in the file, such as sums, rounded numbers, filled gaps, or `n.d.` as zero.
@@ -99,7 +107,7 @@ If any value fails, the exit code is not zero.
 
 **Known limits:** a value can cite the right cell under the wrong label, such as the figure of another region, and `check` does not detect it. It does not tell you yet if the recipe left rows out.
 
-> **Security warning:** xltidy runs code written by an AI model that has read your file. A crafted file could try to manipulate the model. Recipes run inside Docker to limit the damage, but this reduces the risk and does not remove it. Small local models may be easier to manipulate. Review a recipe before trusting it.
+> **Security warning:** xltidy runs code written by an AI model that has read your file. A crafted file could try to manipulate the model. By default, recipes run without isolation. `--docker` reduces the risk and does not remove it. Small local models may be easier to manipulate. Review a recipe before trusting it.
 
 ## Español
 
@@ -120,10 +128,12 @@ El primer comando resume un `.xlsx` o `.xls`: hojas, una muestra de las celdas y
 
 Una receta es un archivo de Python con una función que convierte un tipo de Excel en tablas, sin IA. Cada valor dice de qué celda salió, para poder compararlo con el archivo. Hay un ejemplo en la sección [Recipes](#recipes).
 
-Para ejecutar una receta, inicia Docker y usa `xltidy check report.xlsx --recipe recipe.py`. La primera vez construye una imagen de Docker en tu computadora y tarda más. La receta se ejecuta en un contenedor sin red y sin acceso a tus carpetas. Después, `check` vuelve a leer el archivo fuera del contenedor y compara cada valor con las celdas que cita. Rechaza cifras que no están en el archivo, como sumas, redondeos o un `n.d.` convertido en cero, y avisa cuando algo es ambiguo.
+Para ejecutar una receta, usa `xltidy check report.xlsx --recipe recipe.py`. La receta se ejecuta en tu computadora sin aislamiento, así que puede hacer lo mismo que tú. Antes de ejecutarla, xltidy avisa si contiene código que una receta no suele necesitar. El aviso no la detiene y puede no detectar todo: la decisión es tuya.
+
+Si el archivo o la receta vienen de alguien que no conoces, agrega `--docker`. Así se ejecuta en un contenedor sin red y sin acceso a tus carpetas. La primera vez construye una imagen de Docker y tarda más.
+
+Después, `check` vuelve a leer el archivo por su cuenta y compara cada valor con las celdas que cita. Rechaza cifras que no están en el archivo, como sumas, redondeos o un `n.d.` convertido en cero, y avisa cuando algo es ambiguo.
 
 **Límites conocidos:** `check` no detecta un valor correcto puesto bajo la etiqueta equivocada, como la cifra de otra región. Todavía no avisa si la receta dejó filas fuera.
 
-> **Aviso de seguridad:** las recetas son código escrito por un modelo de IA que leyó tu archivo. Docker reduce el riesgo, pero no lo elimina. Revisa una receta antes de confiar en ella.
-
-> **Aviso de seguridad:** xltidy ejecuta código escrito por un modelo de IA que leyó tu archivo. Un archivo preparado podría intentar manipular al modelo. Las recetas corren dentro de Docker para limitar el daño, pero eso reduce el riesgo y no lo elimina. Los modelos locales pequeños pueden ser más fáciles de manipular. Revisa una receta antes de confiar en ella.
+> **Aviso de seguridad:** las recetas son código escrito por un modelo de IA que leyó tu archivo. Por defecto se ejecutan sin aislamiento; `--docker` reduce el riesgo, pero no lo elimina. Revisa una receta antes de confiar en ella.
