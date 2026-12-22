@@ -24,6 +24,63 @@ xltidy inspect report.xlsx --sheet "Table 1" --range A1:F40
 
 It shows up to 500 cells; use `--limit` to change it. Add `--json` to any of these to get JSON. If the file cannot be read, the exit code is not zero.
 
+## Recipes
+
+A recipe is a Python file with one function that turns one kind of Excel file into tables, without AI. For a sheet like this:
+
+| Region | 2023 | 2024 |
+|---|---|---|
+| Lima | 10 | 12 |
+| Cusco | 5 | 6 |
+| Total | 15 | 18 |
+| Source: made up | | |
+
+the recipe is:
+
+```python
+from xltidy.recipe import Discard, Result, Table, Total, Value
+
+
+def transform(book):
+    sheet = book.find_sheet("Population")
+    header = sheet.find("Region")
+    total = sheet.find("Total")
+    source = sheet.find("Source:", match="start")
+    years = [cell for cell in sheet.row(header.row) if cell != header]
+    regions = [
+        cell
+        for cell in sheet.column(header.column)
+        if header.row < cell.row < total.row
+    ]
+
+    rows = [
+        {
+            "region": Value(region.text, region),
+            "year": Value(int(year.text), year),
+            "population": sheet.value(region.row, year.column),
+        }
+        for region in regions
+        for year in years
+    ]
+    totals = [
+        Total(
+            sheet.cell(total.row, year.column),
+            [sheet.cell(region.row, year.column) for region in regions],
+        )
+        for year in years
+    ]
+    return Result(
+        tables=[Table("population", rows)],
+        discarded=[
+            Discard(sheet.name, f"A{total.row}:C{total.row}", "total"),
+            Discard(sheet.name, f"A{source.row}", "source"),
+        ],
+        totals=totals,
+    )
+```
+
+Every value says which cell it came from, so it can be checked against the file. Searches fail if the text is missing or appears more than once, and they skip hidden content. There is no command to run recipes yet.
+
 > **Security warning:** xltidy runs code written by an AI model that has read your file. A crafted file could try to manipulate the model. Recipes run inside Docker to limit the damage, but this reduces the risk and does not remove it. Small local models may be easier to manipulate. Review a recipe before trusting it.
 
 ## Español
@@ -40,5 +97,9 @@ xltidy inspect reporte.xlsx --sheet "Cuadro 1" --range A1:F40
 ```
 
 El primer comando resume un `.xlsx` o `.xls`: hojas, una muestra de las celdas y avisos sobre lo que podría llevar a datos incorrectos, como filas ocultas o cifras que Excel muestra divididas entre mil. El segundo muestra las celdas de una hoja o un rango. La hoja se elige por nombre o por posición: `1` o `sheet1` es la primera y `-1` o `sheet-1`, la última. Con `--list-sheets` solo se ve cuántas hojas hay y cuáles son. Agrega `--json` para obtener JSON.
+
+### Recetas
+
+Una receta es un archivo de Python con una función que convierte un tipo de Excel en tablas, sin IA. Cada valor dice de qué celda salió, para poder compararlo con el archivo. Hay un ejemplo en la sección [Recipes](#recipes). Todavía no hay un comando para ejecutarlas.
 
 > **Aviso de seguridad:** xltidy ejecuta código escrito por un modelo de IA que leyó tu archivo. Un archivo preparado podría intentar manipular al modelo. Las recetas corren dentro de Docker para limitar el daño, pero eso reduce el riesgo y no lo elimina. Los modelos locales pequeños pueden ser más fáciles de manipular. Revisa una receta antes de confiar en ella.

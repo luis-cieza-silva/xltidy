@@ -1,12 +1,15 @@
 """What a workbook contains, in the same shape for every file format."""
 
+import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from enum import StrEnum
 
-from openpyxl.utils import get_column_letter
+from openpyxl.utils import get_column_letter, range_boundaries
 
 from xltidy.detect import FileType
+
+_RANGE = re.compile(r"[A-Z]{1,3}[1-9][0-9]{0,6}(:[A-Z]{1,3}[1-9][0-9]{0,6})?")
 
 
 class ReadError(Exception):
@@ -60,6 +63,16 @@ class Range:
     first_column: int
     last_row: int
     last_column: int
+
+    @classmethod
+    def parse(cls, text: str) -> "Range":
+        """Read a range such as "A1:F40" or "C7". Raise ValueError if it is not one."""
+        if not _RANGE.fullmatch(text):
+            raise ValueError(f"{text!r} is not a range such as A1:F40 or C7.")
+        first_column, first_row, last_column, last_row = range_boundaries(text)
+        if first_column > last_column or first_row > last_row:
+            raise ValueError(f"{text!r} ends before it starts.")
+        return cls(first_row, first_column, last_row, last_column)
 
     def __str__(self) -> str:
         first = f"{get_column_letter(self.first_column)}{self.first_row}"
