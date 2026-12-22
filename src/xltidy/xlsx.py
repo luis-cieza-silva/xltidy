@@ -4,16 +4,23 @@ import re
 import warnings
 from collections.abc import Iterator
 from contextlib import closing
+from dataclasses import replace
+from functools import cache
 from pathlib import Path
 from typing import BinaryIO
 from xml.etree import ElementTree
 
 from openpyxl.chartsheet import Chartsheet
 from openpyxl.reader.excel import ExcelReader
+from openpyxl.styles.numbers import BUILTIN_FORMATS, BUILTIN_FORMATS_MAX_SIZE
+from openpyxl.utils import range_boundaries
+from openpyxl.worksheet._reader import WorkSheetParser
 
 from xltidy._shared import (
+    add_layout,
     impossible_dates_warning,
     list_examples,
+    scaled_numbers_warnings,
     simplify_number,
 )
 from xltidy.book import (
@@ -21,6 +28,7 @@ from xltidy.book import (
     Cell,
     CellType,
     CellValue,
+    Range,
     ReadError,
     Sheet,
     Visibility,
@@ -102,32 +110,65 @@ def _find_formulas(file: BinaryIO) -> dict[str, set[tuple[int, int]]]:
             warnings.simplefilter("ignore")
             return {
                 source.title: {
-                    (cell.row, cell.column)
+                    (cell["row"], cell["column"])
                     for cell in _stored_cells(source)
-                    if cell.data_type == "f"
+                    if cell["data_type"] == "f"
                 }
                 for source in workbook.worksheets
             }
 
 
-def _stored_cells(source) -> Iterator:
-    # The size saved in the file can be wrong and would cut the sheet short.
-    source.reset_dimensions()
-    for row in source.iter_rows():
-        # Gaps between cells are filled with objects that have no position.
-        yield from (cell for cell in row if hasattr(cell, "row"))
+def _stored_cells(source, layout: dict | None = None) -> Iterator[dict]:
+    """Return every cell in the XML of a sheet, and fill `layout` at the end.
+
+    This is what openpyxl does inside a read-only sheet. Using the parser directly
+    also gives merged ranges and the settings of rows and columns.
+    """
+    workbook = source.parent
+    with source._get_source() as xml:
+        parser = WorkSheetParser(
+            xml,
+            source._shared_strings,
+            data_only=workbook.data_only,
+            epoch=workbook.epoch,
+            date_formats=workbook._date_formats,
+            timedelta_formats=workbook._timedelta_formats,
+        )
+        for _, row in parser.parse():
+            yield from row
+    if layout is not None:
+        layout["merged"] = parser.merged_cells
+        layout["rows"] = parser.row_dimensions
+        layout["columns"] = parser.column_dimensions
+        layout["format"] = getattr(parser, "sheet_format", None)
 
 
 def _read_cells(source, sheet: Sheet, formulas: set[tuple[int, int]]) -> list[str]:
     """Fill the sheet and return the warnings about its cells."""
+    workbook = source.parent
+
+    @cache
+    def read_style(index: int) -> tuple[bool, int, str]:
+        style = workbook._cell_styles[index]
+        font = workbook._fonts[style.fontId]
+        alignment = workbook._alignments[style.alignmentId]
+        if style.numFmtId < BUILTIN_FORMATS_MAX_SIZE:
+            number_format = BUILTIN_FORMATS.get(style.numFmtId, "General")
+        else:
+            custom = style.numFmtId - BUILTIN_FORMATS_MAX_SIZE
+            number_format = workbook._number_formats[custom]
+        return bool(font.b), int(alignment.indent or 0), number_format
+
+    layout = {}
     not_calculated = []
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        for stored in _stored_cells(source):
-            position = (stored.row, stored.column)
-            cell = _convert(stored, is_formula=position in formulas)
-            if cell is None:
+        for stored in _stored_cells(source, layout):
+            position = (stored["row"], stored["column"])
+            content = _convert(stored, is_formula=position in formulas)
+            if content is None:
                 continue
+            cell = Cell(*position, *content, *read_style(stored["style_id"]))
             sheet.cells[position] = cell
             if cell.type is CellType.NOT_CALCULATED:
                 not_calculated.append(cell.coordinate)
@@ -142,19 +183,19 @@ def _read_cells(source, sheet: Sheet, formulas: set[tuple[int, int]]) -> list[st
     impossible = _restore_impossible_dates(sheet, caught)
     if impossible:
         messages.append(impossible_dates_warning(sheet.name, impossible))
-    return messages
+    return messages + scaled_numbers_warnings(sheet) + _read_layout(layout, sheet)
 
 
-def _convert(stored, *, is_formula: bool) -> Cell | None:
-    """Turn an openpyxl cell into ours, or return None if it has no content."""
-    value: CellValue = stored.value
+def _convert(stored: dict, *, is_formula: bool) -> tuple[CellValue, CellType] | None:
+    """Return the value and type of a cell, or None if it has no content."""
+    value: CellValue = stored["value"]
     if value is None or value == "":
         # Type "str" means that the formula was calculated and gave empty text.
-        if is_formula and stored.data_type != "str":
-            return Cell(stored.row, stored.column, None, CellType.NOT_CALCULATED)
+        if is_formula and stored["data_type"] != "str":
+            return None, CellType.NOT_CALCULATED
         return None
 
-    if stored.data_type == "e":
+    if stored["data_type"] == "e":
         cell_type = CellType.ERROR
     elif isinstance(value, str):
         cell_type = CellType.TEXT
@@ -166,7 +207,42 @@ def _convert(stored, *, is_formula: bool) -> Cell | None:
         value = simplify_number(value)
     else:
         cell_type = CellType.DATE
-    return Cell(stored.row, stored.column, value, cell_type)
+    return value, cell_type
+
+
+def _read_layout(layout: dict, sheet: Sheet) -> list[str]:
+    merged = []
+    for block in layout["merged"].mergeCell if layout["merged"] else ():
+        first_column, first_row, last_column, last_row = range_boundaries(block.ref)
+        merged.append(Range(first_row, first_column, last_row, last_column))
+
+    rows = {int(number): row for number, row in layout["rows"].items()}
+    default = layout["format"]
+    rows_hidden_by_default = bool(default and default.zeroHeight)
+
+    def is_row_hidden(number: int) -> bool:
+        if number not in rows:
+            return rows_hidden_by_default
+        row = rows[number]
+        return _is_on(row.get("hidden")) or float(row.get("ht", 1)) == 0
+
+    # A group such as D:F is saved once, with its first and last column.
+    hidden_groups = [
+        range(int(group["min"]), int(group["max"]) + 1)
+        for group in layout["columns"].values()
+        if _is_on(group.get("hidden")) or float(group.get("width", 1)) == 0
+    ]
+    return add_layout(
+        sheet,
+        merged=merged,
+        is_row_hidden=is_row_hidden,
+        is_column_hidden=lambda column: any(column in g for g in hidden_groups),
+        row_heights={n: float(row["ht"]) for n, row in rows.items() if "ht" in row},
+    )
+
+
+def _is_on(value: str | None) -> bool:
+    return value in ("1", "true")
 
 
 def _restore_impossible_dates(sheet: Sheet, caught: list) -> list[str]:
@@ -179,7 +255,9 @@ def _restore_impossible_dates(sheet: Sheet, caught: list) -> list[str]:
         for position, cell in sheet.cells.items():
             if cell.coordinate in numbers:
                 number = simplify_number(numbers[cell.coordinate])
-                sheet.cells[position] = Cell(*position, number, CellType.NUMBER)
+                sheet.cells[position] = replace(
+                    cell, value=number, type=CellType.NUMBER
+                )
     return list(numbers)
 
 
@@ -190,10 +268,7 @@ def _asks_to_recalculate(reader: ExcelReader) -> bool:
     """
     xml = reader.archive.read(reader.parser.workbook_part_name)
     calculation = ElementTree.fromstring(xml).find("{*}calcPr")
-    return calculation is not None and calculation.get("fullCalcOnLoad") in (
-        "1",
-        "true",
-    )
+    return calculation is not None and _is_on(calculation.get("fullCalcOnLoad"))
 
 
 def _warn_about_placeholders(book: Book, formulas: dict[str, set]) -> list[str]:

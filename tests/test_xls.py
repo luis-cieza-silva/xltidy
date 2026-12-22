@@ -47,7 +47,7 @@ def test_gives_the_same_result_as_xlsx(tmp_path, write, date_1904):
         (0.15, "0%"),
         (datetime(2026, 1, 31), "yyyy-mm-dd"),
         (datetime(2026, 1, 31, 12, 30), "yyyy-mm-dd hh:mm"),
-        (datetime(2026, 1, 31), "m/d/yy"),
+        (datetime(2026, 1, 31), "d-mmm-yy"),
         (time(8, 15), "hh:mm"),
         (1.25, "[h]:mm"),
         (99_999_999, "yyyy-mm-dd"),

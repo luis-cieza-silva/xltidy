@@ -7,17 +7,23 @@ from functools import cache
 from pathlib import Path
 
 import xlrd
-from openpyxl.styles.numbers import is_date_format, is_timedelta_format
+from openpyxl.styles.numbers import (
+    BUILTIN_FORMATS,
+    is_date_format,
+    is_timedelta_format,
+)
 from openpyxl.utils.datetime import CALENDAR_MAC_1904, CALENDAR_WINDOWS_1900, from_excel
 from xlrd.biffh import unpack_string, unpack_unicode
 from xlrd.compdoc import CompDoc
 
 from xltidy._shared import (
+    add_layout,
     impossible_dates_warning,
     list_examples,
+    scaled_numbers_warnings,
     simplify_number,
 )
-from xltidy.book import Book, Cell, CellType, ReadError, Sheet, Visibility
+from xltidy.book import Book, Cell, CellType, Range, ReadError, Sheet, Visibility
 
 _VISIBILITY = {
     0: Visibility.VISIBLE,
@@ -33,6 +39,8 @@ _WORKSHEET = 0
 _CHART = 2
 _FIRST_UNICODE_VERSION = 80
 
+_TWIPS_PER_POINT = 20
+
 
 def read_xls(path: Path) -> Book:
     """Read every sheet and every cell with content."""
@@ -44,7 +52,8 @@ def read_xls(path: Path) -> Book:
 
 
 def _read(content: bytes, name: str) -> Book:
-    # Without formatting_info, xlrd does not say which numbers are durations.
+    # Without formatting_info, xlrd gives no formatting and hides which numbers are
+    # durations.
     workbook = xlrd.open_workbook(
         file_contents=content,
         formatting_info=True,
@@ -60,7 +69,10 @@ def _read(content: bytes, name: str) -> Book:
             sheet_name, position, _VISIBILITY[visibility], is_chart=kind == _CHART
         )
         if kind == _WORKSHEET:
-            book.warnings += _read_cells(workbook, next(worksheets), sheet)
+            source = next(worksheets)
+            book.warnings += _read_cells(workbook, source, sheet)
+            book.warnings += scaled_numbers_warnings(sheet)
+            book.warnings += _read_layout(source, sheet)
         elif not sheet.is_chart:
             book.warnings.append(
                 f"Sheet {sheet_name!r} holds macros, and its content was not read."
@@ -100,8 +112,15 @@ def _read_cells(
     epoch = CALENDAR_MAC_1904 if workbook.datemode else CALENDAR_WINDOWS_1900
 
     @cache
-    def number_format(style: int) -> str:
-        return workbook.format_map[workbook.xf_list[style].format_key].format_str
+    def read_style(index: int) -> tuple[bool, int, str]:
+        style = workbook.xf_list[index]
+        number_format = workbook.format_map[style.format_key].format_str
+        return (
+            bool(workbook.font_list[style.font_index].bold),
+            style.alignment.indent_level,
+            # Use the names that .xlsx gives to the formats that come with Excel.
+            BUILTIN_FORMATS.get(style.format_key, number_format),
+        )
 
     empty_texts = []
     impossible_dates = []
@@ -111,26 +130,27 @@ def _read_cells(
             value = stored.value
             if stored.ctype in (xlrd.XL_CELL_EMPTY, xlrd.XL_CELL_BLANK):
                 continue
+            style = read_style(stored.xf_index)
+            number_format = style[2]
             if stored.ctype == xlrd.XL_CELL_TEXT:
-                cell = Cell(*position, value, CellType.TEXT)
+                cell = Cell(*position, value, CellType.TEXT, *style)
                 if value == "":
                     empty_texts.append(cell.coordinate)
                     continue
             elif stored.ctype == xlrd.XL_CELL_BOOLEAN:
-                cell = Cell(*position, bool(value), CellType.BOOLEAN)
+                cell = Cell(*position, bool(value), CellType.BOOLEAN, *style)
             elif stored.ctype == xlrd.XL_CELL_ERROR:
                 error = xlrd.error_text_from_code[value]
-                cell = Cell(*position, error, CellType.ERROR)
+                cell = Cell(*position, error, CellType.ERROR, *style)
             else:
-                cell = Cell(*position, simplify_number(value), CellType.NUMBER)
-                style = number_format(stored.xf_index)
-                if is_date_format(style):
+                cell = Cell(*position, simplify_number(value), CellType.NUMBER, *style)
+                if is_date_format(number_format):
                     try:
                         # The same conversion that openpyxl uses for .xlsx.
                         date = from_excel(
-                            value, epoch, timedelta=is_timedelta_format(style)
+                            value, epoch, timedelta=is_timedelta_format(number_format)
                         )
-                        cell = Cell(*position, date, CellType.DATE)
+                        cell = Cell(*position, date, CellType.DATE, *style)
                     except (OverflowError, ValueError):
                         impossible_dates.append(cell.coordinate)
             sheet.cells[position] = cell
@@ -145,3 +165,33 @@ def _read_cells(
     if impossible_dates:
         messages.append(impossible_dates_warning(sheet.name, impossible_dates))
     return messages
+
+
+def _read_layout(source: xlrd.sheet.Sheet, sheet: Sheet) -> list[str]:
+    # xlrd counts from 0 and leaves out the end of each range.
+    merged = [
+        Range(first_row + 1, first_column + 1, end_row, end_column)
+        for first_row, end_row, first_column, end_column in source.merged_cells
+    ]
+
+    def is_row_hidden(row: int) -> bool:
+        info = source.rowinfo_map.get(row - 1)
+        if info is None:
+            return bool(source.default_row_hidden)
+        return bool(info.hidden) or info.height == 0
+
+    def is_column_hidden(column: int) -> bool:
+        info = source.colinfo_map.get(column - 1)
+        return info is not None and (bool(info.hidden) or info.width == 0)
+
+    return add_layout(
+        sheet,
+        merged=merged,
+        is_row_hidden=is_row_hidden,
+        is_column_hidden=is_column_hidden,
+        row_heights={
+            row + 1: info.height / _TWIPS_PER_POINT
+            for row, info in source.rowinfo_map.items()
+            if info.height is not None
+        },
+    )

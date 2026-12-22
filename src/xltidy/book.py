@@ -39,10 +39,37 @@ class Cell:
     column: int
     value: CellValue
     type: CellType
+    bold: bool = False
+    # The indent setting of the cell. Leading spaces stay in the text.
+    indent: int = 0
+    # How Excel shows the value. It can hide zeros on the left or divide by 1000.
+    number_format: str = "General"
 
     @property
     def coordinate(self) -> str:
         return f"{get_column_letter(self.column)}{self.row}"
+
+
+@dataclass(frozen=True, slots=True, order=True)
+class Range:
+    """A block of cells. Both ends are included."""
+
+    first_row: int
+    first_column: int
+    last_row: int
+    last_column: int
+
+    def __str__(self) -> str:
+        first = f"{get_column_letter(self.first_column)}{self.first_row}"
+        last = f"{get_column_letter(self.last_column)}{self.last_row}"
+        return f"{first}:{last}"
+
+    def __contains__(self, position: tuple[int, int]) -> bool:
+        row, column = position
+        return (
+            self.first_row <= row <= self.last_row
+            and self.first_column <= column <= self.last_column
+        )
 
 
 @dataclass(slots=True)
@@ -54,17 +81,20 @@ class Sheet:
     is_chart: bool = False
     # Only cells with content, by (row, column).
     cells: dict[tuple[int, int], Cell] = field(default_factory=dict)
+    # The value of a merged range is in its first cell.
+    merged: list[Range] = field(default_factory=list)
+    # Only those inside the used range.
+    hidden_rows: set[int] = field(default_factory=set)
+    hidden_columns: set[int] = field(default_factory=set)
 
     @property
-    def used_range(self) -> str | None:
+    def used_range(self) -> Range | None:
         """The smallest range that covers every cell with content."""
         if not self.cells:
             return None
         rows = [row for row, _ in self.cells]
         columns = [column for _, column in self.cells]
-        first = f"{get_column_letter(min(columns))}{min(rows)}"
-        last = f"{get_column_letter(max(columns))}{max(rows)}"
-        return f"{first}:{last}"
+        return Range(min(rows), min(columns), max(rows), max(columns))
 
 
 @dataclass(slots=True)
