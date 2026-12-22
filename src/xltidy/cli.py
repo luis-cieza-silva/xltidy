@@ -16,6 +16,7 @@ from xltidy.inspection import (
     summarize,
 )
 from xltidy.read import read_book
+from xltidy.sandbox import SandboxError, run_recipe
 
 app = typer.Typer(no_args_is_help=True)
 
@@ -80,3 +81,31 @@ def inspect(
         typer.echo(f"Error: {error}", err=True)
         raise typer.Exit(code=1) from error
     typer.echo(json.dumps(result, ensure_ascii=False) if as_json else render(result))
+
+
+@app.command()
+def check(
+    file: Annotated[
+        Path, typer.Argument(exists=True, dir_okay=False, help="Excel file to read.")
+    ],
+    recipe: Annotated[
+        Path,
+        typer.Option(exists=True, dir_okay=False, help="Recipe to run on the file."),
+    ],
+) -> None:
+    """Run a recipe in Docker and report whether it works."""
+    try:
+        result = run_recipe(
+            file, recipe, notify=lambda message: typer.echo(message, err=True)
+        )
+    except SandboxError as error:
+        typer.echo(f"Error: {error}", err=True)
+        raise typer.Exit(code=1) from error
+
+    typer.echo("The recipe ran and its result is valid.")
+    for table in result.tables:
+        columns = ", ".join(table.columns)
+        typer.echo(f"  Table {table.name!r}: {len(table.rows):,} rows ({columns})")
+    typer.echo(f"  Discarded: {len(result.discarded)} ranges")
+    typer.echo(f"  Totals declared: {len(result.totals)}")
+    typer.echo("Warning: the values were not compared with the file yet.")
