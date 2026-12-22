@@ -3,7 +3,7 @@ import json
 import pytest
 from typer.testing import CliRunner
 
-from xltidy import sandbox
+from xltidy import cli, sandbox
 from xltidy.cli import app
 from xltidy.recipe import Result, Table, Value
 from xltidy.sandbox import SandboxError, _read_answer, run_recipe
@@ -90,6 +90,21 @@ def test_docker_that_is_not_running(monkeypatch, xlsx_file, recipe):
         run_recipe(xlsx_file, recipe("return 1"))
 
 
+@pytest.mark.parametrize(("value", "exit_code"), [("Region", 0), ("Lima", 1)])
+def test_check_compares_the_result(monkeypatch, xlsx_file, recipe, value, exit_code):
+    column = "a\x1b[2J\nb"
+    result = Result([Table("data", [{column: Value(value, "Sheet1!A1")}])])
+    monkeypatch.setattr(cli, "run_recipe", lambda *args, **kwargs: result)
+
+    output = CliRunner().invoke(
+        app, ["check", str(xlsx_file), "--recipe", str(recipe("return 1"))]
+    )
+
+    assert output.exit_code == exit_code
+    assert ("Do not use these tables" in output.stdout) is bool(exit_code)
+    assert "\x1b" not in output.stdout
+
+
 # From here on, with the real Docker.
 
 
@@ -120,9 +135,21 @@ def test_check_command(tmp_path, xlsx_file, left_behind):
     result = CliRunner().invoke(app, ["check", str(xlsx_file), "--recipe", str(path)])
 
     assert result.exit_code == 0, result.stderr
-    assert "Table 'data': 1 rows (text, file)" in result.stdout
-    assert "not compared with the file yet" in result.stdout
+    assert "Table 'data': 1 rows ('text', 'file')" in result.stdout
+    assert "every value is in the cells it cites" in result.stdout
     assert left_behind() == set()
+
+
+@pytest.mark.docker
+def test_check_command_with_a_wrong_value(tmp_path, xlsx_file):
+    path = tmp_path / "recipe.py"
+    path.write_text(RECIPE.replace("Value(cell.text, cell)", "Value('Lima', cell)"))
+
+    result = CliRunner().invoke(app, ["check", str(xlsx_file), "--recipe", str(path)])
+
+    assert result.exit_code == 1
+    assert "'Lima' cites 'Sheet1!A1', which has 'Region'" in result.stdout
+    assert "Do not use these tables" in result.stdout
 
 
 @pytest.mark.docker

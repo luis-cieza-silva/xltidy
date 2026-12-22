@@ -1,0 +1,240 @@
+"""Compare each value with the cells it cites, in the original file.
+
+This runs outside the container: a recipe is not trusted to check itself. It cannot
+tell whether a value is under the right label, such as the figure of another region.
+"""
+
+from dataclasses import dataclass, field
+
+from xltidy._conversions import Match, Source, find_match, is_blank, is_mark
+from xltidy.book import Book, CellType, Range, Sheet
+from xltidy.report import Report, quote
+from xltidy.result import FILE_ORIGIN, SHEET_ORIGIN, Result, Value
+
+_MISSING = "The value cites something that is not in the file."
+_EMPTY = "The value cites an empty cell."
+_DIFFERENT = "The value is not in the cells it cites."
+_DROPPED = "The value is empty, but its cell has content."
+_CONTRADICTED = "The rest of the column shows that the value was misread."
+
+_COVERED = "The value is empty, but a merged range gives it a content."
+_IGNORED_TEXT = "The value is empty, but its cell has a text."
+_AMBIGUOUS_NUMBER = 'The number can be read in two ways, as "1.234".'
+_AMBIGUOUS_DATE = "The day and the month can be swapped."
+_PARENTHESES = "A number in parentheses was read as positive."
+_LOST_ZEROS = "The code lost the zeros on its left."
+_SAVED = (
+    "Excel shows these numbers {}, and the table has them as they are saved. A unit "
+    'such as "thousands" in the title may not apply. Check the unit.'
+)
+_MIXED = "The column mixes numbers as they are saved and as Excel shows them."
+
+_OPPOSITE = {".": ",", ",": ".", "day": "month", "month": "day"}
+
+
+class _BadOrigin(Exception):
+    """The origin does not lead to any content."""
+
+
+@dataclass(slots=True)
+class _Place:
+    """Where a value is in the tables, to describe it only if there is a problem."""
+
+    table: str
+    row: int
+    column: str
+    value: Value
+
+    def describe(self, detail: str) -> str:
+        origins = ", ".join(self.value.origins[:3])
+        if len(self.value.origins) > 3:
+            origins += ", ..."
+        return (
+            f"Table {quote(self.table)}, row {self.row:,}, column {quote(self.column)}:"
+            f" {_describe_content(self.value.value)} cites {quote(origins)}{detail}"
+        )
+
+
+@dataclass(slots=True)
+class _Column:
+    """What the values of a column say together."""
+
+    readings: set[str] = field(default_factory=set)
+    ambiguous: list[tuple[_Place, str, str]] = field(default_factory=list)
+    # With what Excel does to each number, such as "divided by 1,000".
+    saved: list[tuple[_Place, str, str]] = field(default_factory=list)
+    shown: list[tuple[_Place, str]] = field(default_factory=list)
+
+
+def check_origins(book: Book, result: Result) -> Report:
+    report = Report()
+    finder = _Finder(book)
+    for table in result.tables:
+        for name in table.columns:
+            column = _Column()
+            for number, row in enumerate(table.rows, start=1):
+                place = _Place(table.name, number, name, row[name])
+                _check_value(place, finder, column, report)
+            _check_column(column, report)
+    return report
+
+
+def _check_value(
+    place: _Place, finder: "_Finder", column: _Column, report: Report
+) -> None:
+    value = place.value.value
+    if is_blank(value):
+        _check_empty(place, finder, report)
+        return
+    sources = []
+    for origin in place.value.origins:
+        try:
+            source, kind = finder.find(origin)
+        except _BadOrigin as error:
+            report.fail(_MISSING, place.describe(f". {error}"))
+            return
+        if kind is CellType.NOT_CALCULATED:
+            detail = ", a formula whose result is not in the file"
+            report.fail(_DIFFERENT, place.describe(detail))
+            return
+        if is_blank(source.content):
+            anchor = finder.find_merged(origin)
+            hint = (
+                f". The merged range has its content in {anchor[0]}" if anchor else ""
+            )
+            report.fail(_EMPTY, place.describe(hint))
+            return
+        sources.append(source)
+
+    match = find_match(value, sources)
+    detail = ", which has " + ", ".join(
+        _describe_content(source.content) for source in sources[:3]
+    )
+    if match is None:
+        report.fail(_DIFFERENT, place.describe(detail))
+        return
+    if match.lost_zeros:
+        report.warn(_LOST_ZEROS, place.describe(detail))
+    if match.ignores_parentheses:
+        report.warn(_PARENTHESES, place.describe(detail))
+    _remember(match, place, detail, column)
+
+
+def _check_empty(place: _Place, finder: "_Finder", report: Report) -> None:
+    for origin in place.value.origins:
+        try:
+            source, kind = finder.find(origin)
+        except _BadOrigin as error:
+            report.fail(_MISSING, place.describe(f". {error}"))
+            return
+        content = source.content
+        detail = f", which has {_describe_content(content)}"
+        if kind is CellType.NOT_CALCULATED:
+            detail = ", a formula whose result is not in the file"
+            report.warn(_IGNORED_TEXT, place.describe(detail))
+        elif is_blank(content):
+            if anchor := finder.find_merged(origin):
+                where, covered = anchor
+                detail = f". {where} has {_describe_content(covered)}"
+                report.warn(_COVERED, place.describe(detail))
+        elif is_mark(content):
+            continue
+        elif isinstance(content, str) and not any(c.isdigit() for c in content):
+            report.warn(_IGNORED_TEXT, place.describe(detail))
+        else:
+            report.fail(_DROPPED, place.describe(detail))
+            return
+
+
+def _remember(match: Match, place: _Place, detail: str, column: _Column) -> None:
+    if match.reading and match.is_ambiguous:
+        column.ambiguous.append((place, match.reading, detail))
+    elif match.reading:
+        column.readings.add(match.reading)
+    if match.scale == "saved":
+        column.saved.append((place, detail, match.change))
+    elif match.scale == "shown":
+        column.shown.append((place, detail))
+
+
+def _check_column(column: _Column, report: Report) -> None:
+    for place, reading, detail in column.ambiguous:
+        is_date = reading in ("day", "month")
+        same, opposite = reading in column.readings, _OPPOSITE[reading]
+        if opposite not in column.readings:
+            if not same:
+                message = _AMBIGUOUS_DATE if is_date else _AMBIGUOUS_NUMBER
+                report.warn(message, place.describe(detail))
+        elif same:
+            message = _AMBIGUOUS_DATE if is_date else _AMBIGUOUS_NUMBER
+            report.warn(message, place.describe(detail))
+        else:
+            report.fail(_CONTRADICTED, place.describe(detail))
+    if column.saved and column.shown:
+        for place, detail, *_ in (column.saved[0], column.shown[0]):
+            report.warn(_MIXED, place.describe(detail))
+    else:
+        for place, detail, change in column.saved:
+            report.warn(_SAVED.format(change), place.describe(detail))
+
+
+class _Finder:
+    """Find what an origin cites, reading each sheet only once."""
+
+    def __init__(self, book: Book):
+        self._book = book
+        self._sheets = {sheet.name: sheet for sheet in book.sheets}
+        self._used = {sheet.name: sheet.used_range for sheet in book.sheets}
+        self._found: dict[str, tuple[Source, CellType | None]] = {}
+
+    def find(self, origin: str) -> tuple[Source, CellType | None]:
+        if origin not in self._found:
+            self._found[origin] = self._find(origin)
+        return self._found[origin]
+
+    def _find(self, origin: str) -> tuple[Source, CellType | None]:
+        if origin.startswith(FILE_ORIGIN):
+            if origin.removeprefix(FILE_ORIGIN) != self._book.name:
+                raise _BadOrigin(f"The file is {quote(self._book.name)}.")
+            return Source(self._book.name), None
+        if origin.startswith(SHEET_ORIGIN):
+            sheet = self._get_sheet(origin.removeprefix(SHEET_ORIGIN))
+            return Source(sheet.name), None
+        sheet, row, column = self._locate(origin)
+        used = self._used[sheet.name]
+        if used is None or (row, column) not in used:
+            where = f"{used}" if used else "nothing"
+            raise _BadOrigin(f"The sheet only uses {where}.")
+        cell = sheet.cells.get((row, column))
+        if cell is None:
+            return Source(None), None
+        return Source(cell.value, cell.number_format), cell.type
+
+    def find_merged(self, origin: str) -> tuple[str, object] | None:
+        """Return the first cell of the merged range over an empty cell."""
+        if origin.startswith((FILE_ORIGIN, SHEET_ORIGIN)):
+            return None
+        sheet, row, column = self._locate(origin)
+        for block in sheet.merged:
+            if (row, column) in block:
+                first = sheet.cells.get((block.first_row, block.first_column))
+                if first is None or is_blank(first.value):
+                    return None
+                return first.coordinate, first.value
+        return None
+
+    def _locate(self, origin: str) -> tuple[Sheet, int, int]:
+        name, _, coordinate = origin.rpartition("!")
+        cell = Range.parse(coordinate)
+        return self._get_sheet(name), cell.first_row, cell.first_column
+
+    def _get_sheet(self, name: str) -> Sheet:
+        if name not in self._sheets:
+            raise _BadOrigin(f"There is no sheet {quote(name)}.")
+        return self._sheets[name]
+
+
+def _describe_content(content: object) -> str:
+    if content is None:
+        return "an empty value"
+    return quote(content)
