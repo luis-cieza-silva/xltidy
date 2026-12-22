@@ -17,8 +17,10 @@ from xltidy.inspection import (
 )
 from xltidy.origin_check import check_origins
 from xltidy.read import read_book
-from xltidy.report import quote
+from xltidy.report import Report, quote
+from xltidy.result import Result
 from xltidy.runner import RunError, run_recipe
+from xltidy.save import Format, SaveError, find_targets, refuse_existing, save
 
 app = typer.Typer(no_args_is_help=True)
 
@@ -85,20 +87,80 @@ def inspect(
     typer.echo(json.dumps(result, ensure_ascii=False) if as_json else render(result))
 
 
+_File = Annotated[
+    Path, typer.Argument(exists=True, dir_okay=False, help="Excel file to read.")
+]
+_Recipe = Annotated[
+    Path,
+    typer.Option(exists=True, dir_okay=False, help="Recipe to run on the file."),
+]
+_Docker = Annotated[
+    bool, typer.Option("--docker", help="Run the recipe isolated, in Docker.")
+]
+
+
 @app.command()
-def check(
-    file: Annotated[
-        Path, typer.Argument(exists=True, dir_okay=False, help="Excel file to read.")
-    ],
-    recipe: Annotated[
-        Path,
-        typer.Option(exists=True, dir_okay=False, help="Recipe to run on the file."),
-    ],
-    docker: Annotated[
-        bool, typer.Option("--docker", help="Run the recipe isolated, in Docker.")
+def check(file: _File, recipe: _Recipe, docker: _Docker = False) -> None:
+    """Run a recipe and compare its values with the file, without saving anything."""
+    _, report = _run_and_compare(file, recipe, docker)
+    if not report.passed:
+        typer.echo("Result: failed. Do not use these tables.")
+        raise typer.Exit(code=1)
+    typer.echo("Result: every value is in the cells it cites.")
+    typer.echo("Nothing was saved. To save the tables, use xltidy convert.")
+
+
+@app.command()
+def convert(
+    file: _File,
+    recipe: _Recipe,
+    docker: _Docker = False,
+    output_format: Annotated[
+        Format,
+        typer.Option("--format", help="Type of file. CSV makes one file per table."),
+    ] = Format.XLSX,
+    summary: Annotated[
+        bool,
+        typer.Option(
+            "--summary/--no-summary",
+            help="Add a last sheet that says where the tables come from. Only in xlsx.",
+        ),
+    ] = True,
+    overwrite: Annotated[
+        bool, typer.Option("--overwrite", help="Replace the files if they exist.")
     ] = False,
 ) -> None:
-    """Run a recipe and compare its values with the file."""
+    """Run a recipe, compare its values with the file and save the tables.
+
+    They are saved next to the original file, and only if every value is right.
+    """
+    try:
+        if output_format is Format.XLSX and not overwrite:
+            # The names of the other files depend on the result.
+            refuse_existing(find_targets(file, output_format, []))
+        result, report = _run_and_compare(file, recipe, docker)
+        if not report.passed:
+            typer.echo("Result: failed. Nothing was saved.")
+            raise typer.Exit(code=1)
+        typer.echo("Result: every value is in the cells it cites.")
+        typer.echo("Not checked: content that the recipe left out, and totals.")
+        saved = save(
+            file,
+            result,
+            report,
+            format=output_format,
+            with_summary=summary,
+            overwrite=overwrite,
+        )
+    except SaveError as error:
+        typer.echo(f"Error: {error}\nNothing was saved.", err=True)
+        raise typer.Exit(code=1) from error
+    for path in saved:
+        typer.echo(f"Saved: {path}")
+
+
+def _run_and_compare(file: Path, recipe: Path, docker: bool) -> tuple[Result, Report]:
+    """Run the recipe and print what it returned and what the comparison found."""
     try:
         result = run_recipe(
             file,
@@ -123,7 +185,4 @@ def check(
     report = check_origins(book, result)
     if details := report.render():
         typer.echo(details)
-    if not report.passed:
-        typer.echo("Result: failed. Do not use these tables.")
-        raise typer.Exit(code=1)
-    typer.echo("Result: every value is in the cells it cites.")
+    return result, report

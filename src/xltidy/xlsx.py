@@ -45,8 +45,9 @@ _VISIBILITY = {
 _IMPOSSIBLE_DATE = re.compile(
     r"Cell (?P<cell>[A-Z]+\d+) is marked as a date but the serial value (?P<number>\S+)"
 )
-# Excel writes control characters as text: a carriage return is "_x000D_".
-_ESCAPED_CONTROL_CHARACTER = re.compile(r"_x(00[01][0-9A-Fa-f])_")
+# Excel writes control characters as text: a carriage return is "_x000D_". When a text
+# really has "_x000D_", its first "_" is written as "_x005F_".
+_ESCAPED_CONTROL_CHARACTER = re.compile(r"_x(00[01][0-9A-Fa-f]|005[Ff])_")
 
 
 def read_xlsx(path: Path) -> Book:
