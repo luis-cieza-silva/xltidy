@@ -29,6 +29,8 @@ class Finding:
 class Report:
     failures: dict[str, Finding] = field(default_factory=dict)
     warnings: dict[str, Finding] = field(default_factory=dict)
+    # What was checked and passed, and how much, such as "385 values".
+    checks: dict[str, str] = field(default_factory=dict)
 
     @property
     def passed(self) -> bool:
@@ -39,6 +41,12 @@ class Report:
 
     def warn(self, message: str, example: str) -> None:
         _add(self.warnings, message, example)
+
+    def add(self, other: "Report") -> None:
+        """Add what another check found. Each check has its own messages."""
+        self.failures |= other.failures
+        self.warnings |= other.warnings
+        self.checks |= other.checks
 
     def render(self) -> str:
         lines = []

@@ -279,7 +279,6 @@ class _Title(str):
 
 def _summarize(source: str, result: Result, report: Report) -> list[list]:
     """Return the rows of the summary sheet."""
-    count = sum(len(table.rows) * len(table.columns) for table in result.tables)
     rows = [
         [_Title(SUMMARY_NAME)],
         ["Version", version("xltidy")],
@@ -291,8 +290,7 @@ def _summarize(source: str, result: Result, report: Report) -> list[list]:
         *([t.name, len(t.rows), ", ".join(t.columns)] for t in result.tables),
         [],
         [_Title("Check"), _Title("Result")],
-        ["Every value is in the cells it cites", f"Passed: {count:,} values"],
-        ["No content was left out", "Not checked"],
+        *([name, f"Passed: {amount}"] for name, amount in report.checks.items()),
         ["Totals add up", "Not checked"],
         [],
         [_Title("Warnings"), _Title("Times"), _Title("Examples")],

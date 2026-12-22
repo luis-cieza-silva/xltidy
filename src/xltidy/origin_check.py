@@ -11,6 +11,8 @@ from xltidy.book import Book, CellType, Range, Sheet
 from xltidy.report import Report, quote
 from xltidy.result import FILE_ORIGIN, SHEET_ORIGIN, Result, Value
 
+CHECK_NAME = "Every value is in the cells it cites"
+
 _MISSING = "The value cites something that is not in the file."
 _EMPTY = "The value cites an empty cell."
 _DIFFERENT = "The value is not in the cells it cites."
@@ -76,6 +78,9 @@ def check_origins(book: Book, result: Result) -> Report:
                 place = _Place(table.name, number, name, row[name])
                 _check_value(place, finder, column, report)
             _check_column(column, report)
+    if report.passed:
+        count = sum(len(table.rows) * len(table.columns) for table in result.tables)
+        report.checks[CHECK_NAME] = f"{count:,} values"
     return report
 
 
