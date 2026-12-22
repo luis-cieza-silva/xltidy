@@ -3,12 +3,13 @@
 import re
 import unicodedata
 from dataclasses import dataclass
+from functools import cache
 
-from xltidy.book import Book
+from xltidy.book import Book, Range, Visibility
 from xltidy.coverage_check import Coverage, check_coverage
 from xltidy.origin_check import check_origins
 from xltidy.report import Report, quote
-from xltidy.result import Result
+from xltidy.result import FILE_ORIGIN, InvalidResultError, Result, Table, Value
 from xltidy.totals_check import check_totals
 
 _BAD_NAME = (
@@ -67,13 +68,55 @@ class Checked:
 
 
 def run_checks(book: Book, result: Result) -> Checked:
+    marked = mark_hidden(book, result)
     return Checked(
-        result,
-        check_names(result),
+        marked,
+        check_names(marked),
         check_origins(book, result),
         check_coverage(book, result),
         check_totals(book, result),
     )
+
+
+def mark_hidden(book: Book, result: Result) -> Result:
+    """Add a column to the tables that have rows from hidden content.
+
+    A row is marked if any of its values comes from a hidden cell. This does not trust
+    the recipe to say it.
+    """
+    sheets = {sheet.name: sheet for sheet in book.sheets}
+
+    @cache
+    def is_hidden(origin: str) -> bool:
+        name, _, coordinate = origin.rpartition("!")
+        if name not in sheets:
+            # The name of a sheet or of the file, or a mistake that a check reports.
+            return False
+        sheet, cell = sheets[name], Range.parse(coordinate)
+        return sheet.visibility is not Visibility.VISIBLE or sheet.hides(
+            cell.first_row, cell.first_column
+        )
+
+    tables = []
+    for table in result.tables:
+        marks = [
+            any(is_hidden(origin) for value in row.values() for origin in value.origins)
+            for row in table.rows
+        ]
+        if any(marks):
+            if table.hidden_column in table.columns:
+                raise InvalidResultError(
+                    f"Table {table.name!r} already has a column "
+                    f"{table.hidden_column!r}. xltidy adds it: remove it from the "
+                    "recipe, or choose another hidden_column."
+                )
+            rows = [
+                {**row, table.hidden_column: Value(mark, f"{FILE_ORIGIN}{book.name}")}
+                for row, mark in zip(table.rows, marks, strict=True)
+            ]
+            table = Table(table.name, rows, table.hidden_column)
+        tables.append(table)
+    return Result(tables, result.discarded, result.totals)
 
 
 def check_names(result: Result) -> Report:

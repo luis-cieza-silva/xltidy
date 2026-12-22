@@ -70,6 +70,9 @@ def scaled_numbers_warnings(sheet: Sheet) -> list[BookWarning]:
     ]
 
 
+HIDDEN_WARNING = "This content is in hidden rows or columns."
+
+
 def add_layout(
     sheet: Sheet,
     *,
@@ -90,6 +93,15 @@ def add_layout(
     columns = range(used.first_column, used.last_column + 1)
     sheet.hidden_rows = {row for row in rows if is_row_hidden(row)}
     sheet.hidden_columns = {column for column in columns if is_column_hidden(column)}
+    # The range can go on after the used range, so ask about each row and column.
+    sheet.shown_by_merge = {
+        (block.first_row, block.first_column)
+        for block in sheet.merged
+        if not all(map(is_row_hidden, range(block.first_row, block.last_row + 1)))
+        and not all(
+            map(is_column_hidden, range(block.first_column, block.last_column + 1))
+        )
+    }
 
     hidden, tiny = [], []
     for (row, _), cell in sheet.cells.items():
@@ -98,7 +110,7 @@ def add_layout(
         elif row_heights.get(row, _MIN_READABLE_HEIGHT) < _MIN_READABLE_HEIGHT:
             tiny.append(cell.coordinate)
     return [
-        *cell_warnings(sheet, hidden, "This content is in hidden rows or columns."),
+        *cell_warnings(sheet, hidden, HIDDEN_WARNING),
         *cell_warnings(sheet, tiny, "This content is in rows too short to read."),
         *cell_warnings(
             sheet,

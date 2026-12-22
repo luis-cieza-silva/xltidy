@@ -13,19 +13,23 @@ from itertools import groupby
 
 from xltidy._conversions import is_blank
 from xltidy.book import Book, Cell, CellType, Range, Sheet, Visibility
+from xltidy.hidden import find_hidden
 from xltidy.report import Report, quote
 from xltidy.result import FILE_ORIGIN, SHEET_ORIGIN, Discard, Result
 
 CHECK_NAME = "No content was left out"
 
 _LEFT_OUT = "This content is not in the tables, and the recipe does not discard it."
+_HIDDEN_LEFT_OUT = (
+    "This hidden content is not in the tables, and the recipe does not discard it. "
+    "Include it if it continues the visible table, or discard it with a reason."
+)
 _BOTH = "This content is in a table, and the recipe also discards it."
 _NO_SHEET = "The recipe discards something in a sheet that is not in the file."
 
 _NOTHING = "The recipe discards cells that have no content."
 _NUMBERS = "The recipe discards numbers. Check the reason."
-_HIDDEN = "Hidden content is not in the tables."
-_HIDDEN_USED = "The tables have hidden content."
+_HIDDEN_USED = "The tables have content that Excel hides. A column marks its rows."
 
 _NUMBER_AS_TEXT = re.compile(r"[(−-]?\s*\d[\d.,'\s]*%?\)?")
 _MAX_SHEETS = 30
@@ -41,12 +45,13 @@ class SheetCoverage:
     name: str
     used: int
     discarded: int
-    hidden: int
     left_out: int
+    # How many of all of them are hidden.
+    hidden: int
 
     @property
     def total(self) -> int:
-        return self.used + self.discarded + self.hidden + self.left_out
+        return self.used + self.discarded + self.left_out
 
 
 @dataclass(slots=True)
@@ -67,7 +72,8 @@ class Coverage:
             lines.append(
                 f"  Sheet {quote(sheet.name)}: {_count_cells(sheet.total)}. "
                 f"In tables: {sheet.used:,}. Discarded: {sheet.discarded:,}. "
-                f"Hidden: {sheet.hidden:,}. Left out: {sheet.left_out:,}."
+                f"Left out: {sheet.left_out:,}."
+                + (f" Hidden in Excel: {sheet.hidden:,}." if sheet.hidden else "")
             )
         if len(self.sheets) > len(shown):
             lines.append(f"  ... {len(self.sheets) - len(shown):,} more sheets")
@@ -150,22 +156,22 @@ def _check_sheet(
         for block in _group(positions, content):
             add(message, _describe(sheet, block))
 
-    left_out = content - used - discarded - hidden
+    left_out = content - used - discarded
     numbers = {p for p in discarded - used - totals if _is_number(sheet.cells[p])}
-    tell(report.fail, _LEFT_OUT, left_out)
+    tell(report.fail, _LEFT_OUT, left_out - hidden)
+    for hidden_block in find_hidden(sheet, left_out & hidden):
+        report.fail(_HIDDEN_LEFT_OUT, f"{quote(sheet.name)}, {hidden_block.describe()}")
     tell(report.fail, _BOTH, used & discarded)
     tell(report.warn, _NUMBERS, numbers)
-    tell(report.warn, _HIDDEN_USED, used & hidden)
-    not_shown = hidden - used - discarded
-    if not_shown:
-        report.warn(_HIDDEN, f"{quote(sheet.name)}: {_count_cells(len(not_shown))}")
+    if shown := used & hidden:
+        report.warn(_HIDDEN_USED, f"{quote(sheet.name)}: {_count_cells(len(shown))}")
 
     return SheetCoverage(
         sheet.name,
         used=len(used),
         discarded=len(discarded - used),
-        hidden=len(not_shown),
         left_out=len(left_out),
+        hidden=len(hidden),
     )
 
 

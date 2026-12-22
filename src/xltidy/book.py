@@ -115,10 +115,18 @@ class Sheet:
     # Only those inside the used range.
     hidden_rows: set[int] = field(default_factory=set)
     hidden_columns: set[int] = field(default_factory=set)
+    # First cells of merged ranges that go on into visible rows and columns. Excel
+    # shows their value there, even if the cell itself is in a hidden one.
+    shown_by_merge: set[tuple[int, int]] = field(default_factory=set)
+
+    def hides(self, row: int, column: int) -> bool:
+        """Tell whether Excel hides that position, with its row or its column."""
+        if row in self.hidden_rows or column in self.hidden_columns:
+            return (row, column) not in self.shown_by_merge
+        return False
 
     def is_hidden(self, cell: Cell) -> bool:
-        """Tell whether the row or the column of the cell is hidden."""
-        return cell.row in self.hidden_rows or cell.column in self.hidden_columns
+        return self.hides(cell.row, cell.column)
 
     @property
     def used_range(self) -> Range | None:

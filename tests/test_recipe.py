@@ -130,6 +130,9 @@ def test_hidden_content_is_left_out_unless_the_recipe_asks():
     everything = book.with_hidden()
     assert [s.name for s in everything.sheets] == ["Data", "Secret"]
     assert everything.sheets[0].find("Old").origin == "Data!B1"
+    assert [c.origin for s in everything.sheets for c in s.cells if c.hidden] == [
+        *("Data!B1", "Data!A2", "Data!B2", "Data!C2", "Data!B3", "Secret!A1")
+    ]
 
 
 def test_cells_rows_and_columns():
