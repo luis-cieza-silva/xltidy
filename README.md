@@ -137,5 +137,3 @@ Después, `check` vuelve a leer el archivo por su cuenta y compara cada valor co
 **Límites conocidos:** `check` no detecta un valor correcto puesto bajo la etiqueta equivocada, como la cifra de otra región. Todavía no avisa si la receta dejó filas fuera.
 
 > **Aviso de seguridad:** las recetas son código escrito por un modelo de IA que leyó tu archivo. Por defecto se ejecutan sin aislamiento; `--docker` reduce el riesgo, pero no lo elimina. Revisa una receta antes de confiar en ella.
-
-> **Aviso de seguridad:** xltidy ejecuta código escrito por un modelo de IA que leyó tu archivo. Un archivo preparado podría intentar manipular al modelo. Las recetas corren dentro de Docker para limitar el daño, pero eso reduce el riesgo y no lo elimina. Los modelos locales pequeños pueden ser más fáciles de manipular. Revisa una receta antes de confiar en ella.
