@@ -29,17 +29,17 @@ class Finding:
 class Report:
     failures: dict[str, Finding] = field(default_factory=dict)
     warnings: dict[str, Finding] = field(default_factory=dict)
-    # What was checked and passed, and how much, such as "385 values".
+    # The name of each check and how it ended, such as "Passed: 385 values".
     checks: dict[str, str] = field(default_factory=dict)
 
     @property
     def passed(self) -> bool:
         return not self.failures
 
-    def fail(self, message: str, example: str) -> None:
+    def fail(self, message: str, example: str = "") -> None:
         _add(self.failures, message, example)
 
-    def warn(self, message: str, example: str) -> None:
+    def warn(self, message: str, example: str = "") -> None:
         _add(self.warnings, message, example)
 
     def add(self, other: "Report") -> None:
@@ -52,9 +52,10 @@ class Report:
         lines = []
         for label, findings in (("Failed", self.failures), ("Warning", self.warnings)):
             for message, finding in findings.items():
-                lines.append(f"{label}: {message} ({finding.count:,})")
+                count = f" ({finding.count:,})" if finding.examples else ""
+                lines.append(f"{label}: {message}{count}")
                 lines += [f"  {example}" for example in finding.examples]
-                if finding.count > len(finding.examples):
+                if finding.examples and finding.count > len(finding.examples):
                     lines.append(
                         f"  ... {finding.count - len(finding.examples):,} more"
                     )
@@ -64,5 +65,5 @@ class Report:
 def _add(findings: dict[str, Finding], message: str, example: str) -> None:
     finding = findings.setdefault(message, Finding())
     finding.count += 1
-    if len(finding.examples) < _MAX_EXAMPLES:
+    if example and len(finding.examples) < _MAX_EXAMPLES:
         finding.examples.append(example)

@@ -112,9 +112,14 @@ It also looks for content that the recipe left out. Every cell with content must
 - **Discarded:** it shows how many cells were discarded for each reason, and warns if they have numbers, unless they are declared as totals. Read the reasons: xltidy does not judge if they are right.
 - **Hidden:** hidden sheets, rows and columns are not required. It says how many cells they have, and warns if the tables use them.
 
+Finally, it adds up the parts of each total that the recipe declares and compares them with the file:
+
+- **Failed:** the parts do not add up. It shows the total, the sum and the difference, and never corrects the figures. If rounding explains the difference, it says which tolerance to use.
+- **Warned:** some parts have no number, such as `n.d.`, so the total cannot be verified; or the recipe declares no totals.
+
 If anything fails, nothing is saved and the exit code is not zero.
 
-**Known limits:** a value can cite the right cell under the wrong label, such as the figure of another region, and xltidy does not detect it. It does not tell you yet if the totals add up.
+**Known limits:** a value can cite the right cell under the wrong label, such as the figure of another region, and xltidy does not detect it, unless it makes a total fail. Totals only help if the recipe declares them.
 
 ### Saved files
 
@@ -165,10 +170,12 @@ Después, tanto con `convert` como con `check`, xltidy vuelve a leer el archivo 
 
 También busca contenido que la receta dejó fuera. Cada celda con contenido debe estar en una tabla o descartada con un motivo. Si falta una fila, una nota o una hoja, falla y dice qué rangos son. Muestra cuántas celdas se descartaron por cada motivo y avisa si tienen números, salvo que estén declarados como totales. Lee los motivos: xltidy no juzga si son correctos. El contenido oculto no es obligatorio, pero dice cuántas celdas son.
 
+Por último, suma las partes de cada total que declara la receta y compara el resultado con el archivo. Si no cuadra, falla y muestra la diferencia, pero nunca corrige las cifras. Si a una parte le falta el número, como `n.d.`, avisa que no se puede verificar. También avisa si la receta no declara totales.
+
 Si algo falla, no se guarda nada.
 
 El `.xlsx` tiene una hoja por tabla y, al final, la hoja "Generated with xltidy", que dice de dónde salieron las tablas, qué se comprobó, los avisos y lo descartado. Para quitarla, usa `--no-summary`. Con `--format csv` se guarda un CSV por tabla, sin resumen. Si el archivo ya existe, xltidy se detiene, salvo que uses `--overwrite`. Si una tabla no cabe en Excel, tampoco la recorta: se detiene y sugiere CSV.
 
-**Límites conocidos:** xltidy no detecta un valor correcto puesto bajo la etiqueta equivocada, como la cifra de otra región. Todavía no comprueba los totales.
+**Límites conocidos:** xltidy no detecta un valor correcto puesto bajo la etiqueta equivocada, como la cifra de otra región, salvo que haga fallar un total. Los totales solo ayudan si la receta los declara.
 
 > **Aviso de seguridad:** las recetas son código escrito por un modelo de IA que leyó tu archivo. Por defecto se ejecutan sin aislamiento; `--docker` reduce el riesgo, pero no lo elimina. Revisa una receta antes de confiar en ella.

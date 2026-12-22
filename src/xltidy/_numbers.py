@@ -83,6 +83,14 @@ def find_numbers(text: str) -> tuple[NumberText, ...]:
     return tuple(found)
 
 
+def read_number(text: str) -> tuple[Reading, ...]:
+    """Return the ways to read a text that is only a number, or nothing."""
+    if len(text) > _MAX_LENGTH or not _ONLY_A_NUMBER.fullmatch(text):
+        return ()
+    found = find_numbers(text)
+    return found[0].readings if len(found) == 1 else ()
+
+
 def _has_sign(text: str, start: int) -> bool:
     """Tell a negative number from a hyphen, as in 2023-2024 or A-5."""
     if start == 0 or text[start - 1] not in _MINUS:

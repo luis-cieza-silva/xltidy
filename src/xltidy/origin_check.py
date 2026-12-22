@@ -80,7 +80,7 @@ def check_origins(book: Book, result: Result) -> Report:
             _check_column(column, report)
     if report.passed:
         count = sum(len(table.rows) * len(table.columns) for table in result.tables)
-        report.checks[CHECK_NAME] = f"{count:,} values"
+        report.checks[CHECK_NAME] = f"Passed: {count:,} values"
     return report
 
 
