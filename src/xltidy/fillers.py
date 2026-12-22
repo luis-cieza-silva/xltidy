@@ -12,7 +12,10 @@ from xltidy.book import Book, BookWarning, Cell, CellType, CellValue
 from xltidy.report import Report, quote
 from xltidy.result import Result
 
-_IN_TABLE = "This number may stand for missing data, and it is in a table as a figure."
+_IN_TABLE = (
+    "This number may stand for missing data, and it is in a table as a figure. "
+    "The recipe can leave it empty with Value(None, cell)."
+)
 
 # With more digits, it is a -100 that a calculation left as -99.99999999999999.
 _MAX_DIGITS = 14
@@ -80,14 +83,19 @@ def filler_warnings(book: Book) -> list[BookWarning]:
     ]
 
 
-def check_fillers(book: Book, result: Result) -> Report:
-    """Warn about the values of the tables that come from one of these cells."""
-    report = Report()
-    found = {
+def filler_origins(book: Book) -> set[str]:
+    """Return the cells with one of these numbers, such as "Table 1!C7"."""
+    return {
         f"{warning.sheet}!{coordinate}"
         for warning in filler_warnings(book)
         for coordinate in warning.cells
     }
+
+
+def check_fillers(book: Book, result: Result) -> Report:
+    """Warn about the values of the tables that come from one of these cells."""
+    report = Report()
+    found = filler_origins(book)
     if not found:
         return report
     for table in result.tables:
