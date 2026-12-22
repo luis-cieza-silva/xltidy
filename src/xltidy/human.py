@@ -23,6 +23,7 @@ from xltidy.result import Table
 _PREVIEW_ROWS = 5
 _PREVIEW_COLUMNS = 8
 _PREVIEW_WIDTH = 30
+_MIN_PREVIEW_WIDTH = 10
 _MAX_TABLES = 5
 _MAX_SHEETS = 40
 _MAX_REASONS = 8
@@ -81,20 +82,24 @@ class Screen:
 
     def _show_table(self, table: Table) -> None:
         columns = table.columns[:_PREVIEW_COLUMNS]
-        grid = Grid(box=None, padding=(0, 2, 0, 0), header_style="bold cyan")
         rows = [[row[name].value for name in columns] for row in table.rows]
         rows = rows[:_PREVIEW_ROWS]
-        for index, name in enumerate(columns):
+        widths = self._fit_columns(columns, rows)
+        columns = columns[: len(widths)]
+
+        grid = Grid(box=None, padding=(0, 2, 0, 0), header_style="bold cyan")
+        for index, (name, width) in enumerate(zip(columns, widths, strict=True)):
             is_number = any(_is_number(row[index]) for row in rows)
             grid.add_column(
                 self._text(_one_line(name)),
                 justify="right" if is_number else "left",
                 no_wrap=True,
                 overflow="ellipsis",
-                max_width=_PREVIEW_WIDTH,
+                width=width,
             )
         for row in rows:
-            grid.add_row(*(self._text(self._format(value)) for value in row))
+            cells = (self._text(self._format(value)) for value in row[: len(widths)])
+            grid.add_row(*cells)
 
         name = Text.assemble("  ", (_one_line(table.name), "bold"))
         name.append(f"  {_count(len(table.rows), 'row')}", style="dim")
@@ -108,6 +113,39 @@ class Screen:
         if more:
             self._print(f"    … {' and '.join(more)}", style="dim")
         self._print()
+
+    def _fit_columns(self, columns: list[str], rows: list[list]) -> list[int]:
+        """Return the width of the columns that fit in the terminal.
+
+        Only texts get shorter: a part of a number would look like another number.
+        """
+        widths, can_shrink = [], []
+        for index, name in enumerate(columns):
+            values = [row[index] for row in rows]
+            sizes = [cell_len(self._format(value)) for value in values]
+            is_text = any(isinstance(value, str) for value in values)
+            widest = max(cell_len(_one_line(name)), *sizes)
+            widths.append(min(widest, _PREVIEW_WIDTH) if is_text else widest)
+            can_shrink.append(is_text)
+
+        while widths:
+            # Each column has two spaces after it, and the table starts at the fourth.
+            excess = sum(widths) + 2 * len(widths) + 4 - self._console.width
+            if excess <= 0:
+                break
+            longest = max(
+                (index for index, is_text in enumerate(can_shrink) if is_text),
+                key=lambda index: widths[index],
+                default=None,
+            )
+            if longest is not None and widths[longest] > _MIN_PREVIEW_WIDTH:
+                widths[longest] -= 1
+            elif len(widths) == 1:
+                break
+            else:
+                widths.pop()
+                can_shrink.pop()
+        return widths
 
     def _show_discarded(self, checked: Checked) -> None:
         grid = Grid.grid(padding=(0, 2))

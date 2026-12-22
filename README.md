@@ -93,6 +93,19 @@ def transform(book):
 
 Every value says which cell it came from, so it can be checked against the file. Searches fail if the text is missing or appears more than once, and they skip hidden content.
 
+### Names
+
+The recipe chooses the names of the tables, which become the sheets of the saved file, and of their columns:
+
+- **In the language of the file:** `exportaciones` if it is in Spanish, because its readers know those words.
+- **About the content**, taken from the title: not `table1` or `data`.
+- **Short and simple:** lowercase letters without accents, numbers and `_`, such as `public_sector`. They also work in databases and code. xltidy warns about names that do not follow this, and still saves them.
+- **Stable:** without the year or the name of the file, so the next edition of a report gives the same table.
+
+If a unit applies to the whole column, add it to the name, such as `value_usd`.
+
+### Run a recipe
+
 To run it and save the tables:
 
 ```
@@ -166,6 +179,8 @@ Todos los comandos muestran por defecto una vista para personas, que acorta text
 ### Recetas
 
 Una receta es un archivo de Python con una función que convierte un tipo de Excel en tablas, sin IA. Cada valor dice de qué celda salió, para poder compararlo con el archivo. Hay un ejemplo en la sección [Recipes](#recipes).
+
+La receta elige los nombres de las tablas, que son las hojas del archivo guardado, y de sus columnas. Deben estar en el idioma del archivo, describir el contenido y no llevar el año: `exportaciones`, no `tabla1` ni `exportaciones_2024`. Usa minúsculas sin tildes ni ñ (`anio`), números y `_`. xltidy avisa si un nombre no cumple esto último, pero lo guarda igual.
 
 Para ejecutar una receta y guardar las tablas:
 
