@@ -7,11 +7,13 @@ text, so both outputs always say the same.
 import json
 import re
 from collections.abc import Iterable
+from dataclasses import asdict
 from datetime import date, datetime, time, timedelta
 
 from openpyxl.utils import get_column_letter, range_boundaries
 
 from xltidy.book import Book, BookWarning, Cell, CellType, Range, Sheet
+from xltidy.hidden import HiddenBlock, find_hidden, join_consecutive
 
 DEFAULT_CELL_LIMIT = 500
 # About 4,000 tokens.
@@ -247,6 +249,11 @@ def _describe(sheet: Sheet, max_listed: int = _MAX_LISTED) -> dict:
         description["hidden_columns"] = _some(
             _join_consecutive(sheet.hidden_columns, get_column_letter), max_listed
         )
+    if blocks := find_hidden(sheet):
+        description["hidden_content"] = {
+            "shown": [asdict(block) for block in blocks[:max_listed]],
+            "left_out": max(0, len(blocks) - max_listed),
+        }
     return description
 
 
@@ -342,15 +349,9 @@ def _some(items: Iterable[str], limit: int) -> dict:
 
 def _join_consecutive(numbers: set[int], name) -> list[str]:
     """Turn {1, 2, 3, 7} into ["1:3", "7"]."""
-    groups: list[list[int]] = []
-    for number in sorted(numbers):
-        if groups and number == groups[-1][1] + 1:
-            groups[-1][1] = number
-        else:
-            groups.append([number, number])
     return [
         name(first) if first == last else f"{name(first)}:{name(last)}"
-        for first, last in groups
+        for first, last in join_consecutive(numbers)
     ]
 
 
@@ -400,6 +401,12 @@ def _render_sheet(sheet: dict, formats: dict[str, str]) -> list[str]:
     ]:
         if key in sheet:
             lines.append(f"  {label}: {_listed(sheet[key])}")
+    if "hidden_content" in sheet:
+        hidden = sheet["hidden_content"]
+        for block in hidden["shown"]:
+            lines.append(f"  Hidden content: {HiddenBlock(**block).describe()}")
+        if hidden["left_out"]:
+            lines.append(f"  ... {hidden['left_out']:,} more hidden blocks")
     if sample := sheet.get("sample"):
         if sample["rows_shown"] < sample["visible_rows"]:
             lines.append(

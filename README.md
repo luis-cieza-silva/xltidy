@@ -93,7 +93,7 @@ def transform(book):
     )
 ```
 
-Every value says which cell it came from, so it can be checked against the file. Searches fail if the text is missing or appears more than once, and they skip hidden content.
+Every value says which cell it came from, so it can be checked against the file. Searches fail if the text is missing or appears more than once, and they skip hidden content unless the recipe asks for it.
 
 ### Names
 
@@ -105,6 +105,18 @@ The recipe chooses the names of the tables, which become the sheets of the saved
 - **Stable:** without the year or the name of the file, so the next edition of a report gives the same table.
 
 If a unit applies to the whole column, add it to the name, such as `value_usd`.
+
+### Hidden content
+
+Reports often hide earlier periods of the same table, only to print less. They also hide auxiliary calculations, copies and old figures. xltidy cannot know which one it is, so the recipe has to decide. `xltidy inspect` says where the hidden content is, how many cells it has, and if it is similar to the visible table next to it. That is only a hint: look at the cells with `--range`.
+
+- **Include it** if it continues the visible table, such as earlier years. Use `book.with_hidden()` instead of `book`: it gives the same workbook with its hidden content.
+- **Discard it** with a reason if it is an auxiliary calculation, a copy or a draft.
+- **Ask** whoever needs the tables if it is not clear.
+
+If the recipe does neither, the check fails. When a table has rows that use hidden cells, xltidy adds a column `hidden_in_excel` with true or false, so you can filter them. To have its name in another language, use `Table(name, rows, hidden_column="oculto_en_excel")`.
+
+If only part of a merged range is hidden, Excel still shows its value, so it does not count as hidden.
 
 ### Run a recipe
 
@@ -136,7 +148,7 @@ It also looks for content that the recipe left out. Every cell with content must
 
 - **Left out:** if a row, a note or a whole sheet is missing, it fails and lists the ranges, such as `'Table 1', A12:F14`.
 - **Discarded:** it shows how many cells were discarded for each reason, and warns if they have numbers, unless they are declared as totals. Read the reasons: xltidy does not judge if they are right.
-- **Hidden:** hidden sheets, rows and columns are not required. It says how many cells they have, and warns if the tables use them.
+- **Hidden:** hidden sheets, rows and columns follow the same rule. It also warns if the tables use them.
 
 Finally, it adds up the parts of each total that the recipe declares and compares them with the file:
 
@@ -186,6 +198,8 @@ Una receta es un archivo de Python con una función que convierte un tipo de Exc
 
 La receta elige los nombres de las tablas, que son las hojas del archivo guardado, y de sus columnas. Deben estar en el idioma del archivo, describir el contenido y no llevar el año: `exportaciones`, no `tabla1` ni `exportaciones_2024`. Usa minúsculas sin tildes ni ñ (`anio`), números y `_`. xltidy avisa si un nombre no cumple esto último, pero lo guarda igual.
 
+Los reportes suelen ocultar años anteriores de la misma tabla, pero también cálculos auxiliares y copias. xltidy no puede saber cuál es el caso, así que la receta debe decidir. `xltidy inspect` dice dónde está lo oculto, cuántas celdas tiene y si se parece a la tabla visible de al lado. Si continúa la tabla visible, la receta lo incluye con `book.with_hidden()`. Si no, lo descarta con un motivo. Si no hace ninguna de las dos cosas, la comprobación falla. Cuando una tabla tiene filas que usan celdas ocultas, xltidy agrega una columna con verdadero o falso para poder filtrarlas. Se llama `hidden_in_excel`, y la receta puede cambiarle el nombre: `Table(nombre, filas, hidden_column="oculto_en_excel")`.
+
 Para ejecutar una receta y guardar las tablas:
 
 ```
@@ -200,7 +214,7 @@ Si el archivo o la receta vienen de alguien que no conoces, agrega `--docker`. A
 
 Después, tanto con `convert` como con `check`, xltidy vuelve a leer el archivo por su cuenta y compara cada valor con las celdas que cita. Rechaza cifras que no están en el archivo, como sumas, redondeos o un `n.d.` convertido en cero, y avisa cuando algo es ambiguo.
 
-También busca contenido que la receta dejó fuera. Cada celda con contenido debe estar en una tabla o descartada con un motivo. Si falta una fila, una nota o una hoja, falla y dice qué rangos son. Muestra cuántas celdas se descartaron por cada motivo y avisa si tienen números, salvo que estén declarados como totales. Lee los motivos: xltidy no juzga si son correctos. El contenido oculto no es obligatorio, pero dice cuántas celdas son.
+También busca contenido que la receta dejó fuera. Cada celda con contenido debe estar en una tabla o descartada con un motivo. Si falta una fila, una nota o una hoja, falla y dice qué rangos son. Muestra cuántas celdas se descartaron por cada motivo y avisa si tienen números, salvo que estén declarados como totales. Lee los motivos: xltidy no juzga si son correctos.
 
 Por último, suma las partes de cada total que declara la receta y compara el resultado con el archivo. Si no cuadra, falla y muestra la diferencia, pero nunca corrige las cifras. Si a una parte le falta el número, como `n.d.`, avisa que no se puede verificar. También avisa si la receta no declara totales.
 

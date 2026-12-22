@@ -56,10 +56,15 @@ class Value:
 
 @dataclass(frozen=True, slots=True)
 class Table:
-    """A table with a name. Each row maps the name of a column to a `Value`."""
+    """A table with a name. Each row maps the name of a column to a `Value`.
+
+    If some rows come from hidden content, xltidy adds a column that marks them. Its
+    name can be changed, to have it in the language of the file.
+    """
 
     name: str
     rows: list[Mapping[str, Value]]
+    hidden_column: str = "hidden_in_excel"
 
     def __post_init__(self):
         _require_text(self.name, "The name of a table")
@@ -68,7 +73,7 @@ class Table:
         columns = self.columns
         if not columns:
             raise InvalidResultError(f"Table {self.name!r} has no columns.")
-        for column in columns:
+        for column in [*columns, self.hidden_column]:
             _require_text(column, f"The name of a column in table {self.name!r}")
 
         seen: dict[tuple, int] = {}
@@ -182,6 +187,7 @@ class Result:
                 "tables": [
                     {
                         "name": table.name,
+                        "hidden_column": table.hidden_column,
                         "columns": table.columns,
                         "rows": [
                             [
@@ -242,6 +248,7 @@ def _decode_table(data: dict) -> Table:
             }
             for row in _require_list(data["rows"])
         ],
+        data["hidden_column"],
     )
 
 
