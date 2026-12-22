@@ -15,7 +15,9 @@ from xltidy.inspection import (
     show_cells,
     summarize,
 )
+from xltidy.origin_check import check_origins
 from xltidy.read import read_book
+from xltidy.report import quote
 from xltidy.sandbox import SandboxError, run_recipe
 
 app = typer.Typer(no_args_is_help=True)
@@ -93,19 +95,29 @@ def check(
         typer.Option(exists=True, dir_okay=False, help="Recipe to run on the file."),
     ],
 ) -> None:
-    """Run a recipe in Docker and report whether it works."""
+    """Run a recipe in Docker and compare its values with the file."""
     try:
         result = run_recipe(
             file, recipe, notify=lambda message: typer.echo(message, err=True)
         )
-    except SandboxError as error:
+        book = read_book(file)
+    except (ReadError, SandboxError) as error:
         typer.echo(f"Error: {error}", err=True)
         raise typer.Exit(code=1) from error
 
-    typer.echo("The recipe ran and its result is valid.")
+    typer.echo("The recipe ran and returned:")
     for table in result.tables:
-        columns = ", ".join(table.columns)
-        typer.echo(f"  Table {table.name!r}: {len(table.rows):,} rows ({columns})")
+        columns = ", ".join(quote(column) for column in table.columns)
+        typer.echo(f"  Table {quote(table.name)}: {len(table.rows):,} rows ({columns})")
     typer.echo(f"  Discarded: {len(result.discarded)} ranges")
     typer.echo(f"  Totals declared: {len(result.totals)}")
-    typer.echo("Warning: the values were not compared with the file yet.")
+
+    count = sum(len(table.rows) * len(table.columns) for table in result.tables)
+    typer.echo(f"\nComparing {count:,} values with the cells they cite:")
+    report = check_origins(book, result)
+    if details := report.render():
+        typer.echo(details)
+    if not report.passed:
+        typer.echo("Result: failed. Do not use these tables.")
+        raise typer.Exit(code=1)
+    typer.echo("Result: every value is in the cells it cites.")

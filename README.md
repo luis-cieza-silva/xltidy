@@ -89,7 +89,15 @@ xltidy check report.xlsx --recipe recipe.py
 
 The first time, xltidy builds a Docker image on your computer, which downloads Python and takes longer. The recipe runs in a container without network, without access to your folders, and with limits on time (2 minutes), memory (2 GB) and processes. There is no option to run it without Docker.
 
-`check` only confirms that the recipe runs and returns a valid result. It does not compare the values with the file yet.
+Then `check` reads the file again, outside the container, and compares each value with the cells it cites:
+
+- **Accepted:** text to number or date, joined line breaks and cells, part of a text (`2026A` into `2026` and `A`), and the number format of the cell.
+- **Rejected:** figures that are not in the file, such as sums, rounded numbers, filled gaps, or `n.d.` as zero.
+- **Warned:** numbers and dates that can be read in two ways, codes that lose zeros, and numbers that Excel shows in another unit.
+
+If any value fails, the exit code is not zero.
+
+**Known limits:** a value can cite the right cell under the wrong label, such as the figure of another region, and `check` does not detect it. It does not tell you yet if the recipe left rows out.
 
 > **Security warning:** xltidy runs code written by an AI model that has read your file. A crafted file could try to manipulate the model. Recipes run inside Docker to limit the damage, but this reduces the risk and does not remove it. Small local models may be easier to manipulate. Review a recipe before trusting it.
 
@@ -112,7 +120,9 @@ El primer comando resume un `.xlsx` o `.xls`: hojas, una muestra de las celdas y
 
 Una receta es un archivo de Python con una función que convierte un tipo de Excel en tablas, sin IA. Cada valor dice de qué celda salió, para poder compararlo con el archivo. Hay un ejemplo en la sección [Recipes](#recipes).
 
-Para ejecutar una receta, inicia Docker y usa `xltidy check report.xlsx --recipe recipe.py`. La primera vez construye una imagen de Docker en tu computadora y tarda más. La receta se ejecuta en un contenedor sin red y sin acceso a tus carpetas. Por ahora, `check` solo confirma que la receta funciona y que su resultado es válido; todavía no compara los valores con el archivo.
+Para ejecutar una receta, inicia Docker y usa `xltidy check report.xlsx --recipe recipe.py`. La primera vez construye una imagen de Docker en tu computadora y tarda más. La receta se ejecuta en un contenedor sin red y sin acceso a tus carpetas. Después, `check` vuelve a leer el archivo fuera del contenedor y compara cada valor con las celdas que cita. Rechaza cifras que no están en el archivo, como sumas, redondeos o un `n.d.` convertido en cero, y avisa cuando algo es ambiguo.
+
+**Límites conocidos:** `check` no detecta un valor correcto puesto bajo la etiqueta equivocada, como la cifra de otra región. Todavía no avisa si la receta dejó filas fuera.
 
 > **Aviso de seguridad:** las recetas son código escrito por un modelo de IA que leyó tu archivo. Docker reduce el riesgo, pero no lo elimina. Revisa una receta antes de confiar en ella.
 

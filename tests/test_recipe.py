@@ -8,6 +8,7 @@ import xlsxwriter
 
 from xltidy.book import Book, Cell, CellType, Range, Sheet, Visibility
 from xltidy.detect import FileType
+from xltidy.origin_check import check_origins
 from xltidy.read import read_book
 from xltidy.recipe import RecipeBook, RecipeError, Result, Value
 
@@ -57,6 +58,8 @@ def test_the_recipe_in_the_readme_works(tmp_path):
         "Population!C4",
     ]
     assert Result.from_json(result.to_json()) == result
+    report = check_origins(read_book(path), result)
+    assert report.passed and not report.warnings
 
 
 def test_find_ignores_capital_letters_and_extra_spaces():

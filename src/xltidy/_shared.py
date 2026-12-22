@@ -44,6 +44,12 @@ def find_divisor(number_format: str) -> int:
     return 1000 ** len(commas[1]) if commas else 1
 
 
+@cache
+def is_percent_format(number_format: str) -> bool:
+    """Tell whether Excel multiplies the number by 100 before showing it."""
+    return "%" in _LITERAL.sub("", number_format).split(";")[0]
+
+
 def scaled_numbers_warnings(sheet: Sheet) -> list[BookWarning]:
     """Warn about numbers that are not what a person sees in Excel."""
     scaled = defaultdict(list)
