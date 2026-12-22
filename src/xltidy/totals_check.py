@@ -45,10 +45,9 @@ def check_totals(book: Book, result: Result) -> Report:
 
     sheets = {sheet.name: sheet for sheet in book.sheets}
     verified = sum(_check_total(total, sheets, report) for total in result.totals)
-    if report.passed:
-        amount = f"{verified:,} of {len(result.totals):,} totals"
-        label = "Passed" if verified else "Not checked"
-        report.checks[CHECK_NAME] = f"{label}: {amount}"
+    label = "Passed" if verified else "Not checked"
+    outcome = f"{label}: {verified:,} of {len(result.totals):,} totals"
+    report.checks[CHECK_NAME] = outcome if report.passed else "Failed"
     return report
 
 

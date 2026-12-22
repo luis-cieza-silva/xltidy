@@ -59,7 +59,7 @@ def test_a_wrong_total_fails_and_shows_the_figures():
     report = check_column(1000, 5.5, 1015.5)
 
     assert not report.passed
-    assert not report.checks
+    assert report.checks == {CHECK_NAME: "Failed"}
     assert examples(report.failures) == [
         "'Data!A3' has 1,015.5, and its 2 parts add up to 1,005.5. The difference is 10"
     ]
@@ -220,7 +220,9 @@ def test_convert_saves_nothing_if_a_total_is_wrong(tmp_path):
         )
     )
 
-    result = CliRunner().invoke(app, ["convert", str(file), "--recipe", str(recipe)])
+    result = CliRunner().invoke(
+        app, ["convert", str(file), "--recipe", str(recipe), "--ai"]
+    )
 
     assert result.exit_code == 1
     assert "'Sheet1!A4' has 4, and its 2 parts add up to 3" in result.stdout

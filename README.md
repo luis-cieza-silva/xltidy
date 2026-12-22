@@ -10,7 +10,7 @@ A harness that helps an AI agent turn hard-to-read Excel files into tidy tables.
 xltidy inspect report.xlsx
 ```
 
-Prints a summary of an `.xlsx` or `.xls` file: its sheets, a sample of the cells with their formatting, and warnings about anything that could lead to wrong data, such as hidden rows or numbers that Excel shows divided by 1,000. The summary has a size limit, so it fits in the context of an AI agent.
+Shows the sheets of an `.xlsx` or `.xls` file, the first rows of one of them placed as in Excel, and warnings about anything that could lead to wrong data, such as hidden rows or numbers that Excel shows divided by 1,000.
 
 To see only how many sheets it has, all the cells of a sheet, or some of them:
 
@@ -22,7 +22,18 @@ xltidy inspect report.xlsx --sheet "Table 1" --range A1:F40
 
 `--sheet` takes a name or a position, counting hidden sheets: `1` or `sheet1` is the first, and `-1` or `sheet-1` is the last. If a sheet has a name such as `2005`, the name wins.
 
-It shows up to 500 cells; use `--limit` to change it. Add `--json` to any of these to get JSON. If the file cannot be read, the exit code is not zero.
+It shows up to 500 cells; use `--limit` to change it. If the file cannot be read, the exit code is not zero.
+
+## Output for people and for AI agents
+
+By default, every command prints a view for people: it shortens texts, rounds long numbers and leaves out details. An AI agent should add `--ai` to any command:
+
+```
+xltidy inspect report.xlsx --ai
+xltidy check report.xlsx --recipe recipe.py --ai
+```
+
+It prints exact values and every detail in plain text, including the format of each cell. The summary of `inspect` has a size limit, so it fits in the context of the agent. For programs, `inspect` also has `--json`.
 
 ## Recipes
 
@@ -148,7 +159,9 @@ xltidy inspect reporte.xlsx
 xltidy inspect reporte.xlsx --sheet "Cuadro 1" --range A1:F40
 ```
 
-El primer comando resume un `.xlsx` o `.xls`: hojas, una muestra de las celdas y avisos sobre lo que podría llevar a datos incorrectos, como filas ocultas o cifras que Excel muestra divididas entre mil. El segundo muestra las celdas de una hoja o un rango. La hoja se elige por nombre o por posición: `1` o `sheet1` es la primera y `-1` o `sheet-1`, la última. Con `--list-sheets` solo se ve cuántas hojas hay y cuáles son. Agrega `--json` para obtener JSON.
+El primer comando resume un `.xlsx` o `.xls`: las hojas, las primeras filas de una de ellas y avisos sobre lo que podría llevar a datos incorrectos, como filas ocultas o cifras que Excel muestra divididas entre mil. El segundo muestra las celdas de una hoja o un rango. La hoja se elige por nombre o por posición: `1` o `sheet1` es la primera y `-1` o `sheet-1`, la última. Con `--list-sheets` solo se ve cuántas hojas hay y cuáles son.
+
+Todos los comandos muestran por defecto una vista para personas, que acorta textos y redondea números largos. Un agente de IA debe agregar `--ai`, que muestra los valores exactos y todos los detalles en texto simple. `inspect` también tiene `--json`, para programas.
 
 ### Recetas
 

@@ -7,7 +7,8 @@ from typing import Annotated
 import typer
 
 from xltidy.book import ReadError
-from xltidy.coverage_check import check_coverage
+from xltidy.checks import Checked, run_checks
+from xltidy.human import Screen
 from xltidy.inspection import (
     DEFAULT_CELL_LIMIT,
     RequestError,
@@ -16,13 +17,9 @@ from xltidy.inspection import (
     show_cells,
     summarize,
 )
-from xltidy.origin_check import check_origins
 from xltidy.read import read_book
-from xltidy.report import Report, quote
-from xltidy.result import Result
 from xltidy.runner import RunError, run_recipe
 from xltidy.save import Format, SaveError, find_targets, refuse_existing, save
-from xltidy.totals_check import check_totals
 
 app = typer.Typer(no_args_is_help=True)
 
@@ -31,6 +28,15 @@ _FLAG = ""
 _File = Annotated[
     Path,
     typer.Argument(exists=True, dir_okay=False, help="The Excel file: .xlsx or .xls."),
+]
+_ForAI = Annotated[
+    bool,
+    typer.Option(
+        "--ai",
+        metavar=_FLAG,
+        help="Print every detail in compact text, for an AI agent. Without it, the "
+        "output is for people.",
+    ),
 ]
 
 
@@ -84,13 +90,14 @@ def inspect(
             help="Show only how many sheets it has and which.",
         ),
     ] = False,
+    for_ai: _ForAI = False,
     as_json: Annotated[
-        bool, typer.Option("--json", metavar=_FLAG, help="Print JSON instead of text.")
+        bool, typer.Option("--json", metavar=_FLAG, help="Print JSON, for programs.")
     ] = False,
 ) -> None:
     """Show what an Excel file contains.
 
-    Without options, print a summary of every sheet with a sample of its cells.
+    Without options, show the list of sheets and the first rows of one.
     """
     has_cell_options = any(option is not None for option in (sheet, cell_range, limit))
     try:
@@ -98,6 +105,8 @@ def inspect(
             raise RequestError(
                 "--list-sheets cannot be used with --sheet, --range or --limit."
             )
+        if for_ai and as_json:
+            raise RequestError("Use --ai or --json, not both.")
         book = read_book(file)
         if only_sheets:
             result = list_sheets(book)
@@ -108,7 +117,16 @@ def inspect(
     except (ReadError, RequestError) as error:
         typer.echo(f"Error: {error}", err=True)
         raise typer.Exit(code=1) from error
-    typer.echo(json.dumps(result, ensure_ascii=False) if as_json else render(result))
+    if as_json:
+        typer.echo(json.dumps(result, ensure_ascii=False))
+    elif for_ai:
+        typer.echo(render(result))
+    elif only_sheets:
+        Screen().show_sheets(result)
+    elif has_cell_options:
+        Screen().show_sheet(result)
+    else:
+        Screen().show_summary(result, list_sheets(book), str(file))
 
 
 _Recipe = Annotated[
@@ -140,7 +158,9 @@ _USAGE = "--recipe <recipe.py> [OPTIONS]"
   xltidy check report.xlsx --recipe recipe.py
   xltidy check report.xlsx --recipe recipe.py --docker""",
 )
-def check(file: _File, recipe: _Recipe, docker: _Docker = False) -> None:
+def check(
+    file: _File, recipe: _Recipe, docker: _Docker = False, for_ai: _ForAI = False
+) -> None:
     """Test a recipe on an Excel file, without saving anything.
 
     A recipe is a Python file that says how to turn an Excel file into tables.
@@ -152,12 +172,13 @@ def check(file: _File, recipe: _Recipe, docker: _Docker = False) -> None:
 
     To save the tables, use xltidy convert.
     """
-    _, report = _run_and_compare(file, recipe, docker)
-    if not report.passed:
-        typer.echo("Result: failed. Do not use these tables.")
+    checked = _run(file, recipe, docker)
+    _show(checked, for_ai)
+    if not checked.report.passed:
+        _end(False, "Failed. Do not use these tables.", for_ai)
         raise typer.Exit(code=1)
-    _print_checks(report)
-    typer.echo("Nothing was saved. To save the tables, use xltidy convert.")
+    message = "Everything is right. Nothing was saved: use xltidy convert to save it."
+    _end(True, message, for_ai)
 
 
 @app.command(
@@ -195,6 +216,7 @@ def convert(
             help="Replace the saved file if it exists. Without it, xltidy stops.",
         ),
     ] = False,
+    for_ai: _ForAI = False,
 ) -> None:
     """Turn an Excel file into tables with a recipe, and save them.
 
@@ -208,15 +230,15 @@ def convert(
         if output_format is Format.XLSX and not overwrite:
             # The names of the other files depend on the result.
             refuse_existing(find_targets(file, output_format, []))
-        result, report = _run_and_compare(file, recipe, docker)
-        if not report.passed:
-            typer.echo("Result: failed. Nothing was saved.")
+        checked = _run(file, recipe, docker)
+        _show(checked, for_ai)
+        if not checked.report.passed:
+            _end(False, "Failed. Nothing was saved.", for_ai)
             raise typer.Exit(code=1)
-        _print_checks(report)
         saved = save(
             file,
-            result,
-            report,
+            checked.result,
+            checked.report,
             format=output_format,
             with_summary=not no_summary,
             overwrite=overwrite,
@@ -225,17 +247,11 @@ def convert(
         typer.echo(f"Error: {error}\nNothing was saved.", err=True)
         raise typer.Exit(code=1) from error
     for path in saved:
-        typer.echo(f"Saved: {path}")
+        _end(True, f"Saved: {path}", for_ai)
 
 
-def _print_checks(report: Report) -> None:
-    typer.echo("Result: passed.")
-    for name, outcome in report.checks.items():
-        typer.echo(f"  {name}. {outcome}.")
-
-
-def _run_and_compare(file: Path, recipe: Path, docker: bool) -> tuple[Result, Report]:
-    """Run the recipe and print what it returned and what the comparison found."""
+def _run(file: Path, recipe: Path, docker: bool) -> Checked:
+    """Run the recipe and check its result."""
     try:
         result = run_recipe(
             file,
@@ -243,34 +259,22 @@ def _run_and_compare(file: Path, recipe: Path, docker: bool) -> tuple[Result, Re
             use_docker=docker,
             notify=lambda message: typer.echo(message, err=True),
         )
-        book = read_book(file)
+        return run_checks(read_book(file), result)
     except (ReadError, RunError) as error:
         typer.echo(f"Error: {error}", err=True)
         raise typer.Exit(code=1) from error
 
-    typer.echo("The recipe ran and returned:")
-    for table in result.tables:
-        columns = ", ".join(quote(column) for column in table.columns)
-        typer.echo(f"  Table {quote(table.name)}: {len(table.rows):,} rows ({columns})")
 
-    count = sum(len(table.rows) * len(table.columns) for table in result.tables)
-    typer.echo(f"\nComparing {count:,} values with the cells they cite:")
-    report = check_origins(book, result)
-    if details := report.render():
-        typer.echo(details)
+def _show(checked: Checked, for_ai: bool) -> None:
+    if for_ai:
+        typer.echo(checked.render())
+    else:
+        typer.echo()
+        Screen().show_checked(checked)
 
-    typer.echo("\nLooking for content that the recipe left out:")
-    coverage = check_coverage(book, result)
-    for details in (coverage.render(), coverage.report.render()):
-        if details:
-            typer.echo(details)
-    report.add(coverage.report)
 
-    typer.echo("\nAdding up the parts of each total:")
-    typer.echo(f"  Totals declared: {len(result.totals):,}")
-    totals = check_totals(book, result)
-    if details := totals.render():
-        typer.echo(details)
-    typer.echo()
-    report.add(totals)
-    return result, report
+def _end(passed: bool, message: str, for_ai: bool) -> None:
+    if for_ai:
+        typer.echo(message)
+    else:
+        Screen().show_end(passed, message)

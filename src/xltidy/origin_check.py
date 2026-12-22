@@ -78,9 +78,8 @@ def check_origins(book: Book, result: Result) -> Report:
                 place = _Place(table.name, number, name, row[name])
                 _check_value(place, finder, column, report)
             _check_column(column, report)
-    if report.passed:
-        count = sum(len(table.rows) * len(table.columns) for table in result.tables)
-        report.checks[CHECK_NAME] = f"Passed: {count:,} values"
+    outcome = f"Passed: {result.count_values():,} values"
+    report.checks[CHECK_NAME] = outcome if report.passed else "Failed"
     return report
 
 

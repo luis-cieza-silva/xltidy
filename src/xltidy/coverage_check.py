@@ -109,9 +109,8 @@ def check_coverage(book: Book, result: Result) -> Coverage:
         )
         if coverage.total:
             sheets.append(coverage)
-    if report.passed:
-        cells = sum(sheet.total for sheet in sheets)
-        report.checks[CHECK_NAME] = f"Passed: {_count_cells(cells)}"
+    outcome = f"Passed: {_count_cells(sum(sheet.total for sheet in sheets))}"
+    report.checks[CHECK_NAME] = outcome if report.passed else "Failed"
     return Coverage(report, sheets, reasons)
 
 

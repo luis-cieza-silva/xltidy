@@ -355,6 +355,7 @@ version = "0.0.0"
 source = { editable = "." }
 dependencies = [
     { name = "openpyxl" },
+    { name = "rich" },
     { name = "typer" },
     { name = "xlrd" },
 ]
@@ -370,6 +371,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "openpyxl", specifier = ">=3.1.5,<3.2" },
+    { name = "rich", specifier = ">=13.8" },
     { name = "typer" },
     { name = "xlrd", specifier = ">=2.0.2" },
 ]
