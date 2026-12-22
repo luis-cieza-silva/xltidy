@@ -12,6 +12,7 @@ from xml.etree import ElementTree
 
 from openpyxl.chartsheet import Chartsheet
 from openpyxl.reader.excel import ExcelReader
+from openpyxl.styles.numbers import BUILTIN_FORMATS, BUILTIN_FORMATS_MAX_SIZE
 from openpyxl.utils import range_boundaries
 from openpyxl.worksheet._reader import WorkSheetParser
 
@@ -19,6 +20,7 @@ from xltidy._shared import (
     add_layout,
     impossible_dates_warning,
     list_examples,
+    scaled_numbers_warnings,
     simplify_number,
 )
 from xltidy.book import (
@@ -146,11 +148,16 @@ def _read_cells(source, sheet: Sheet, formulas: set[tuple[int, int]]) -> list[st
     workbook = source.parent
 
     @cache
-    def read_style(index: int) -> tuple[bool, int]:
+    def read_style(index: int) -> tuple[bool, int, str]:
         style = workbook._cell_styles[index]
         font = workbook._fonts[style.fontId]
         alignment = workbook._alignments[style.alignmentId]
-        return bool(font.b), int(alignment.indent or 0)
+        if style.numFmtId < BUILTIN_FORMATS_MAX_SIZE:
+            number_format = BUILTIN_FORMATS.get(style.numFmtId, "General")
+        else:
+            custom = style.numFmtId - BUILTIN_FORMATS_MAX_SIZE
+            number_format = workbook._number_formats[custom]
+        return bool(font.b), int(alignment.indent or 0), number_format
 
     layout = {}
     not_calculated = []
@@ -176,7 +183,7 @@ def _read_cells(source, sheet: Sheet, formulas: set[tuple[int, int]]) -> list[st
     impossible = _restore_impossible_dates(sheet, caught)
     if impossible:
         messages.append(impossible_dates_warning(sheet.name, impossible))
-    return messages + _read_layout(layout, sheet)
+    return messages + scaled_numbers_warnings(sheet) + _read_layout(layout, sheet)
 
 
 def _convert(stored: dict, *, is_formula: bool) -> tuple[CellValue, CellType] | None:

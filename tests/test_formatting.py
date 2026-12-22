@@ -7,6 +7,7 @@ import pytest
 import xlsxwriter
 import xlwt
 
+from xltidy._shared import find_divisor
 from xltidy.book import Range
 from xltidy.xls import read_xls
 from xltidy.xlsx import read_xlsx
@@ -167,3 +168,57 @@ def test_rows_hidden_by_default(xlsx_file):
             archive.writestr(name, content)
 
     assert read_xlsx(xlsx_file).sheets[0].hidden_rows == {1}
+
+
+@pytest.mark.parametrize(
+    ("number_format", "divisor"),
+    [
+        ("General", 1),
+        ("#,##0", 1),
+        ("#,##0.00", 1),
+        ("0%", 1),
+        ("0000000000", 1),
+        ("#,##0,", 1000),
+        ("#,##0.0,", 1000),
+        ("0,.0", 1000),
+        ("#,##0.0,,", 1_000_000),
+        ('#,##0,"K"', 1000),
+        ("#,##0,_);(#,##0,)", 1000),
+        ('0" a, b"', 1),
+        (r"0\,", 1),
+        ("[Red]0;[Blue]0,", 1),
+    ],
+)
+def test_find_divisor(number_format, divisor):
+    assert find_divisor(number_format) == divisor
+
+
+def test_number_formats_that_change_what_a_person_sees(tmp_path):
+    cells = [
+        ("A1", 950_670_768.77, "#,##0.0,"),
+        ("A2", 303_790_000, "0000000000"),
+        ("A3", 0.15, "0%"),
+        ("A4", 7, "General"),
+    ]
+    xlsx_path, xls_path = tmp_path / "report.xlsx", tmp_path / "report.xls"
+    with xlsxwriter.Workbook(xlsx_path) as workbook:
+        sheet = workbook.add_worksheet("Data")
+        for name, value, number_format in cells:
+            style = workbook.add_format({"num_format": number_format})
+            sheet.write(name, value, style)
+    workbook = xlwt.Workbook()
+    sheet = workbook.add_sheet("Data")
+    for row, (_, value, number_format) in enumerate(cells):
+        sheet.write(row, 0, value, xlwt.easyxf(num_format_str=number_format))
+    workbook.save(xls_path)
+
+    xlsx, xls = read_xlsx(xlsx_path), read_xls(xls_path)
+
+    assert xlsx.sheets == xls.sheets
+    read = [
+        (c.coordinate, c.value, c.number_format) for c in xlsx.sheets[0].cells.values()
+    ]
+    assert read == cells
+    assert xlsx.warnings == xls.warnings
+    assert len(xlsx.warnings) == 1
+    assert "1 numbers divided by 1,000 (A1)" in xlsx.warnings[0]

@@ -1,12 +1,19 @@
 """Rules that every reader follows, so all formats give the same result."""
 
+import re
+from collections import defaultdict
 from collections.abc import Callable
+from functools import cache
 
-from xltidy.book import Range, Sheet
+from xltidy.book import CellType, Range, Sheet
 
 _MAX_EXAMPLES = 5
 # In points. The smallest readable text needs about 5.
 _MIN_READABLE_HEIGHT = 5
+# Parts of a number format that are not digits: "text", \x, _x, *x and [Red].
+_LITERAL = re.compile(r'"[^"]*"|\\.|_.|\*.|\[[^\]]*\]')
+# Each comma after the last digit divides the number by 1000.
+_SCALING_COMMAS = re.compile(r"[0#?](,+)(?![0#?,])")
 
 
 def simplify_number(number: int | float) -> int | float:
@@ -26,6 +33,31 @@ def impossible_dates_warning(sheet_name: str, coordinates: list[str]) -> str:
         f"are not possible dates ({list_examples(coordinates)}). "
         "They are read as numbers."
     )
+
+
+@cache
+def find_divisor(number_format: str) -> int:
+    """Return the number Excel divides by before showing a value, usually 1."""
+    # The first section is for positive numbers.
+    digits = _LITERAL.sub("", number_format).split(";")[0]
+    commas = _SCALING_COMMAS.search(digits)
+    return 1000 ** len(commas[1]) if commas else 1
+
+
+def scaled_numbers_warnings(sheet: Sheet) -> list[str]:
+    """Warn about numbers that are not what a person sees in Excel."""
+    scaled = defaultdict(list)
+    for cell in sheet.cells.values():
+        if cell.type is CellType.NUMBER:
+            divisor = find_divisor(cell.number_format)
+            if divisor > 1:
+                scaled[divisor].append(cell.coordinate)
+    return [
+        f"Sheet {sheet.name!r}: Excel shows {len(coordinates)} numbers divided by "
+        f"{divisor:,} ({list_examples(coordinates)}). The values here are not divided, "
+        'so a unit such as "thousands" in the title does not apply to them.'
+        for divisor, coordinates in sorted(scaled.items())
+    ]
 
 
 def add_layout(

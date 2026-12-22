@@ -7,7 +7,11 @@ from functools import cache
 from pathlib import Path
 
 import xlrd
-from openpyxl.styles.numbers import is_date_format, is_timedelta_format
+from openpyxl.styles.numbers import (
+    BUILTIN_FORMATS,
+    is_date_format,
+    is_timedelta_format,
+)
 from openpyxl.utils.datetime import CALENDAR_MAC_1904, CALENDAR_WINDOWS_1900, from_excel
 from xlrd.biffh import unpack_string, unpack_unicode
 from xlrd.compdoc import CompDoc
@@ -16,6 +20,7 @@ from xltidy._shared import (
     add_layout,
     impossible_dates_warning,
     list_examples,
+    scaled_numbers_warnings,
     simplify_number,
 )
 from xltidy.book import Book, Cell, CellType, Range, ReadError, Sheet, Visibility
@@ -66,6 +71,7 @@ def _read(content: bytes, name: str) -> Book:
         if kind == _WORKSHEET:
             source = next(worksheets)
             book.warnings += _read_cells(workbook, source, sheet)
+            book.warnings += scaled_numbers_warnings(sheet)
             book.warnings += _read_layout(source, sheet)
         elif not sheet.is_chart:
             book.warnings.append(
@@ -106,12 +112,14 @@ def _read_cells(
     epoch = CALENDAR_MAC_1904 if workbook.datemode else CALENDAR_WINDOWS_1900
 
     @cache
-    def read_style(index: int) -> tuple[str, bool, int]:
+    def read_style(index: int) -> tuple[bool, int, str]:
         style = workbook.xf_list[index]
+        number_format = workbook.format_map[style.format_key].format_str
         return (
-            workbook.format_map[style.format_key].format_str,
             bool(workbook.font_list[style.font_index].bold),
             style.alignment.indent_level,
+            # Use the names that .xlsx gives to the formats that come with Excel.
+            BUILTIN_FORMATS.get(style.format_key, number_format),
         )
 
     empty_texts = []
@@ -122,28 +130,27 @@ def _read_cells(
             value = stored.value
             if stored.ctype in (xlrd.XL_CELL_EMPTY, xlrd.XL_CELL_BLANK):
                 continue
-            number_format, bold, indent = read_style(stored.xf_index)
+            style = read_style(stored.xf_index)
+            number_format = style[2]
             if stored.ctype == xlrd.XL_CELL_TEXT:
-                cell = Cell(*position, value, CellType.TEXT, bold, indent)
+                cell = Cell(*position, value, CellType.TEXT, *style)
                 if value == "":
                     empty_texts.append(cell.coordinate)
                     continue
             elif stored.ctype == xlrd.XL_CELL_BOOLEAN:
-                cell = Cell(*position, bool(value), CellType.BOOLEAN, bold, indent)
+                cell = Cell(*position, bool(value), CellType.BOOLEAN, *style)
             elif stored.ctype == xlrd.XL_CELL_ERROR:
                 error = xlrd.error_text_from_code[value]
-                cell = Cell(*position, error, CellType.ERROR, bold, indent)
+                cell = Cell(*position, error, CellType.ERROR, *style)
             else:
-                cell = Cell(
-                    *position, simplify_number(value), CellType.NUMBER, bold, indent
-                )
+                cell = Cell(*position, simplify_number(value), CellType.NUMBER, *style)
                 if is_date_format(number_format):
                     try:
                         # The same conversion that openpyxl uses for .xlsx.
                         date = from_excel(
                             value, epoch, timedelta=is_timedelta_format(number_format)
                         )
-                        cell = Cell(*position, date, CellType.DATE, bold, indent)
+                        cell = Cell(*position, date, CellType.DATE, *style)
                     except (OverflowError, ValueError):
                         impossible_dates.append(cell.coordinate)
             sheet.cells[position] = cell

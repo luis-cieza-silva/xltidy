@@ -42,6 +42,8 @@ class Cell:
     bold: bool = False
     # The indent setting of the cell. Leading spaces stay in the text.
     indent: int = 0
+    # How Excel shows the value. It can hide zeros on the left or divide by 1000.
+    number_format: str = "General"
 
     @property
     def coordinate(self) -> str:
