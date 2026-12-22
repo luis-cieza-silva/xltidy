@@ -24,6 +24,8 @@ xltidy inspect report.xlsx --sheet "Table 1" --range A1:F40
 
 It shows up to 500 cells; use `--limit` to change it. If the file cannot be read, the exit code is not zero.
 
+xltidy reads `.xlsx` and `.xls` files. If a file is an `.xlsm`, `.xlsb` or `.ods`, or has a password, the error says so and how to get a copy that it can read. It looks at the content, so a wrong extension does not matter.
+
 ## Output for people and for AI agents
 
 By default, every command prints a view for people: it shortens texts, rounds long numbers and leaves out details. An AI agent should add `--ai` to any command:
@@ -173,6 +175,8 @@ xltidy inspect reporte.xlsx --sheet "Cuadro 1" --range A1:F40
 ```
 
 El primer comando resume un `.xlsx` o `.xls`: las hojas, las primeras filas de una de ellas y avisos sobre lo que podría llevar a datos incorrectos, como filas ocultas o cifras que Excel muestra divididas entre mil. El segundo muestra las celdas de una hoja o un rango. La hoja se elige por nombre o por posición: `1` o `sheet1` es la primera y `-1` o `sheet-1`, la última. Con `--list-sheets` solo se ve cuántas hojas hay y cuáles son.
+
+xltidy lee archivos `.xlsx` y `.xls`. Si el archivo es `.xlsm`, `.xlsb` u `.ods`, o tiene contraseña, el error lo dice y explica cómo obtener una copia que sí pueda leer. Mira el contenido, así que no importa si la extensión está mal.
 
 Todos los comandos muestran por defecto una vista para personas, que acorta textos y redondea números largos. Un agente de IA debe agregar `--ai`, que muestra los valores exactos y todos los detalles en texto simple. `inspect` también tiene `--json`, para programas.
 

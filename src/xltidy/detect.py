@@ -14,19 +14,24 @@ from xlrd.compdoc import CompDoc
 class FileType(StrEnum):
     XLSX = ".xlsx"
     XLS = ".xls"
+    XLSM = ".xlsm"
+    XLSB = ".xlsb"
+    ODS = ".ods"
+    # An Office file that cannot be opened without its password. The type is hidden too.
+    ENCRYPTED = "encrypted"
     HTML = "HTML"
     XML = "XML"
     TEXT = "text"
     UNKNOWN = "unknown"
 
 
-# Extensions that promise a type. None means a type that is not recognized yet.
+# Extensions that promise a type.
 _EXPECTED_TYPES = {
     ".xlsx": FileType.XLSX,
     ".xls": FileType.XLS,
-    ".xlsm": None,
-    ".xlsb": None,
-    ".ods": None,
+    ".xlsm": FileType.XLSM,
+    ".xlsb": FileType.XLSB,
+    ".ods": FileType.ODS,
     ".htm": FileType.HTML,
     ".html": FileType.HTML,
     ".xml": FileType.XML,
@@ -38,9 +43,15 @@ _EXPECTED_TYPES = {
 _ZIP_SIGNATURE = b"PK\x03\x04"
 _OLE2_SIGNATURE = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
 
-_XLSX_CONTENT_TYPE = (
-    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"
-)
+# The main part of a workbook has one of these types, in lowercase.
+_CONTENT_TYPES = {
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml": (
+        FileType.XLSX
+    ),
+    "application/vnd.ms-excel.sheet.macroenabled.main+xml": FileType.XLSM,
+    "application/vnd.ms-excel.sheet.binary.macroenabled.main": FileType.XLSB,
+}
+_ODS_MIME_TYPE = b"application/vnd.oasis.opendocument.spreadsheet"
 # Real files need a few KB. The limit stops a small ZIP that expands to gigabytes.
 _MAX_CONTENT_TYPES_SIZE = 5_000_000
 
@@ -63,9 +74,9 @@ def detect_file_type(path: Path) -> FileType:
         start = file.read(_TEXT_SAMPLE_SIZE)
 
     if start.startswith(_ZIP_SIGNATURE):
-        return FileType.XLSX if _is_xlsx(path) else FileType.UNKNOWN
+        return _detect_zip_type(path)
     if start.startswith(_OLE2_SIGNATURE):
-        return FileType.XLS if _is_xls(path) else FileType.UNKNOWN
+        return _detect_ole2_type(path)
     return _detect_text_type(start)
 
 
@@ -75,39 +86,48 @@ def extension_disagrees(path: Path, file_type: FileType) -> bool:
     return extension in _EXPECTED_TYPES and _EXPECTED_TYPES[extension] != file_type
 
 
-def _is_xlsx(path: Path) -> bool:
-    """Look inside the ZIP for the part that only an .xlsx workbook has."""
+def _detect_zip_type(path: Path) -> FileType:
+    """Look inside the ZIP for the part that says what the file is."""
     try:
         with zipfile.ZipFile(path) as archive:
+            if "mimetype" in archive.namelist():
+                with archive.open("mimetype") as part:
+                    mime_type = part.read(2 * len(_ODS_MIME_TYPE))
+                if mime_type.strip() == _ODS_MIME_TYPE:
+                    return FileType.ODS
             with archive.open("[Content_Types].xml") as part:
                 content = part.read(_MAX_CONTENT_TYPES_SIZE + 1)
         if len(content) > _MAX_CONTENT_TYPES_SIZE:
-            return False
+            return FileType.UNKNOWN
         content_types = ElementTree.fromstring(content)
     except Exception:
         # A damaged ZIP can fail in many ways, and all mean the same here.
-        return False
-    return any(
-        element.get("ContentType", "").lower() == _XLSX_CONTENT_TYPE
-        for element in content_types
-    )
+        return FileType.UNKNOWN
+    for element in content_types:
+        file_type = _CONTENT_TYPES.get(element.get("ContentType", "").lower())
+        if file_type:
+            return file_type
+    return FileType.UNKNOWN
 
 
-def _is_xls(path: Path) -> bool:
+def _detect_ole2_type(path: Path) -> FileType:
     """Look inside the OLE2 container for a workbook.
 
-    Old Word documents and password-protected .xlsx files use the same container.
+    Old Word documents use the same container. So do .xlsx files with a password, but
+    an .xls with a password looks like any other until it is read.
     """
     try:
         container = CompDoc(path.read_bytes(), logfile=io.StringIO())
+        if container.locate_named_stream("EncryptedPackage")[0] is not None:
+            return FileType.ENCRYPTED
         # "Workbook" since Excel 97, "Book" in Excel 5 and 95.
-        return any(
-            container.locate_named_stream(name)[0] is not None
-            for name in ("Workbook", "Book")
-        )
+        for name in ("Workbook", "Book"):
+            if container.locate_named_stream(name)[0] is not None:
+                return FileType.XLS
     except Exception:
         # A damaged container can fail in many ways, and all mean the same here.
-        return False
+        pass
+    return FileType.UNKNOWN
 
 
 def _detect_text_type(start: bytes) -> FileType:

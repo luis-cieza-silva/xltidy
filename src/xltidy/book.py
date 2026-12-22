@@ -16,6 +16,20 @@ class ReadError(Exception):
     """The file cannot be read. The message is meant for the user."""
 
 
+class EncryptedError(ReadError):
+    """The file is encrypted, almost always because it has a password."""
+
+    def __init__(self, name: str):
+        # Excel tries a password of its own first, so some files open without asking.
+        super().__init__(
+            f"{name} is encrypted, and xltidy cannot open it. Open it in Excel, remove "
+            "the password and save a copy as .xlsx. The password is in File > Info > "
+            "Protect Workbook > Encrypt with Password on Windows, and in File > "
+            "Passwords on a Mac. If Excel does not ask for a password, turn off "
+            "Review > Protect Workbook before saving the copy."
+        )
+
+
 class CellType(StrEnum):
     TEXT = "text"
     NUMBER = "number"
