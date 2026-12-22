@@ -300,6 +300,8 @@ def _describe_cell(cell: Cell, max_text: int | None = None) -> dict:
         description["bold"] = True
     if cell.indent:
         description["indent"] = cell.indent
+    if cell.is_invisible:
+        description["invisible"] = True
     if cell.number_format != "General":
         description["number_format"] = cell.number_format
     return description
@@ -444,6 +446,8 @@ def _render_cell(cell: dict, formats: dict[str, str]) -> str:
         marks.append(f"+{cell['characters_left_out']} characters")
     if "hidden" in cell:
         marks.append("hidden")
+    if "invisible" in cell:
+        marks.append("invisible")
     if "bold" in cell:
         marks.append("bold")
     if "indent" in cell:

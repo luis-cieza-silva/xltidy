@@ -34,6 +34,7 @@ from xltidy.book import (
     Sheet,
     Visibility,
 )
+from xltidy.colors import xls_hides_text
 from xltidy.detect import FileType
 
 _VISIBILITY = {
@@ -125,14 +126,22 @@ def _read_cells(
     epoch = CALENDAR_MAC_1904 if workbook.datemode else CALENDAR_WINDOWS_1900
 
     @cache
-    def read_style(index: int) -> tuple[bool, int, str]:
+    def read_style(index: int) -> tuple[bool, int, str, bool]:
         style = workbook.xf_list[index]
+        font = workbook.font_list[style.font_index]
+        fill = style.background
         number_format = workbook.format_map[style.format_key].format_str
         return (
-            bool(workbook.font_list[style.font_index].bold),
+            bool(font.bold),
             style.alignment.indent_level,
             # Use the names that .xlsx gives to the formats that come with Excel.
             BUILTIN_FORMATS.get(style.format_key, number_format),
+            xls_hides_text(
+                font.colour_index,
+                fill.fill_pattern,
+                fill.pattern_colour_index,
+                workbook.colour_map,
+            ),
         )
 
     empty_texts = []
