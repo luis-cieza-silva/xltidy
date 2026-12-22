@@ -1,0 +1,24 @@
+[project]
+name = "xltidy"
+version = "0.0.0"
+description = "Helps an AI agent turn hard-to-read Excel files into tidy tables"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = ["typer"]
+
+[project.scripts]
+xltidy = "xltidy.cli:app"
+
+[dependency-groups]
+dev = ["pytest", "ruff"]
+
+[build-system]
+requires = ["uv_build>=0.11,<0.12"]
+build-backend = "uv_build"
+
+[tool.ruff.lint]
+# Errors, unused code, import order, likely bugs and outdated syntax.
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
