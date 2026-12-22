@@ -2,6 +2,7 @@ name: CI
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths-ignore:
       - "**.md"
 
@@ -15,6 +16,8 @@ permissions:
 
 jobs:
   test:
+    # Drafts do not run, to save Actions minutes. Marking the PR as ready does.
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
