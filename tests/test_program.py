@@ -1,10 +1,10 @@
-"""The program of the container, tested without Docker with recipes written here."""
+"""The program that runs a recipe, with recipes written here."""
 
 import json
 
 import pytest
 
-from xltidy._in_container import answer
+from xltidy._program import answer
 from xltidy.recipe import Result
 
 RECIPE = """

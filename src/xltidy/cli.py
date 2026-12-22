@@ -18,7 +18,7 @@ from xltidy.inspection import (
 from xltidy.origin_check import check_origins
 from xltidy.read import read_book
 from xltidy.report import quote
-from xltidy.sandbox import SandboxError, run_recipe
+from xltidy.runner import RunError, run_recipe
 
 app = typer.Typer(no_args_is_help=True)
 
@@ -94,14 +94,20 @@ def check(
         Path,
         typer.Option(exists=True, dir_okay=False, help="Recipe to run on the file."),
     ],
+    docker: Annotated[
+        bool, typer.Option("--docker", help="Run the recipe isolated, in Docker.")
+    ] = False,
 ) -> None:
-    """Run a recipe in Docker and compare its values with the file."""
+    """Run a recipe and compare its values with the file."""
     try:
         result = run_recipe(
-            file, recipe, notify=lambda message: typer.echo(message, err=True)
+            file,
+            recipe,
+            use_docker=docker,
+            notify=lambda message: typer.echo(message, err=True),
         )
         book = read_book(file)
-    except (ReadError, SandboxError) as error:
+    except (ReadError, RunError) as error:
         typer.echo(f"Error: {error}", err=True)
         raise typer.Exit(code=1) from error
 
