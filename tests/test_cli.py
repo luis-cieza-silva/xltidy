@@ -18,15 +18,44 @@ def test_help_lists_inspect():
     assert "inspect" in result.output
 
 
-def test_inspect_fails_while_it_is_not_implemented(tmp_path):
+def test_inspect_names_the_type_but_fails_while_it_is_not_implemented(xlsx_file):
+    result = runner.invoke(app, ["inspect", str(xlsx_file)])
+
+    assert result.exit_code == 1
+    assert "is an .xlsx file" in result.stderr
+    assert "not implemented" in result.stderr
+    assert "Warning" not in result.stderr
+    assert result.stdout == ""
+
+
+def test_inspect_warns_when_the_extension_is_wrong(xlsx_file):
+    file = xlsx_file.rename(xlsx_file.with_suffix(".xls"))
+
+    result = runner.invoke(app, ["inspect", str(file)])
+
+    assert "Warning" in result.stderr
+    assert "extension .xls, but its content is .xlsx" in result.stderr
+
+
+def test_inspect_rejects_html_with_an_excel_name(tmp_path):
+    file = tmp_path / "report.xls"
+    file.write_text("<table><tr><td>1</td></tr></table>")
+
+    result = runner.invoke(app, ["inspect", str(file)])
+
+    assert result.exit_code == 1
+    assert "its content is HTML" in result.stderr
+    assert "not supported yet" in result.stderr
+
+
+def test_inspect_rejects_an_unknown_file(tmp_path):
     file = tmp_path / "report.xlsx"
     file.touch()
 
     result = runner.invoke(app, ["inspect", str(file)])
 
     assert result.exit_code == 1
-    assert "not implemented" in result.stderr
-    assert result.stdout == ""
+    assert "not a file type xltidy recognizes" in result.stderr
 
 
 def test_inspect_rejects_a_missing_file():
