@@ -1,3 +1,6 @@
+import json
+
+import pytest
 from typer.testing import CliRunner
 
 from xltidy.cli import app
@@ -18,14 +21,13 @@ def test_help_lists_inspect():
     assert "inspect" in result.output
 
 
-def test_inspect_names_the_type_but_fails_while_it_is_not_implemented(xlsx_file):
+def test_inspect_prints_a_summary(xlsx_file):
     result = runner.invoke(app, ["inspect", str(xlsx_file)])
 
-    assert result.exit_code == 1
-    assert "is an .xlsx file" in result.stderr
-    assert "not implemented" in result.stderr
-    assert "Warning" not in result.stderr
-    assert result.stdout == ""
+    assert result.exit_code == 0
+    assert "report.xlsx (.xlsx), 1 sheet" in result.stdout
+    assert 'A1 "Region"' in result.stdout
+    assert result.stderr == ""
 
 
 def test_inspect_warns_when_the_extension_is_wrong(xlsx_file):
@@ -33,8 +35,42 @@ def test_inspect_warns_when_the_extension_is_wrong(xlsx_file):
 
     result = runner.invoke(app, ["inspect", str(file)])
 
-    assert "Warning" in result.stderr
-    assert "extension .xls, but its content is .xlsx" in result.stderr
+    assert result.exit_code == 0
+    assert "Warning: The extension is .xls, but the content is .xlsx" in result.stdout
+
+
+def test_inspect_json_is_valid_and_has_the_warnings(xlsx_file):
+    file = xlsx_file.rename(xlsx_file.with_suffix(".xls"))
+
+    result = runner.invoke(app, ["inspect", str(file), "--json"])
+
+    data = json.loads(result.stdout)
+    assert data["sheets"][0]["name"] == "Sheet1"
+    assert "The extension is .xls" in data["warnings"][0]["message"]
+    assert result.stderr == ""
+
+
+@pytest.mark.parametrize("option", [["--range", "A1"], ["--sheet", "Sheet1"]])
+def test_inspect_prints_cells(xls_file, option):
+    result = runner.invoke(app, ["inspect", str(xls_file), *option])
+
+    assert result.exit_code == 0
+    assert "Cells in A1:A1:" in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("options", "message"),
+    [
+        (["--sheet", "Other"], "The sheets are: 'Sheet1'"),
+        (["--range", "A1:"], "not a valid range"),
+    ],
+)
+def test_inspect_errors_leave_the_output_empty(xlsx_file, options, message):
+    result = runner.invoke(app, ["inspect", str(xlsx_file), "--json", *options])
+
+    assert result.exit_code == 1
+    assert result.stdout == ""
+    assert message in result.stderr
 
 
 def test_inspect_rejects_html_with_an_excel_name(tmp_path):
@@ -44,7 +80,8 @@ def test_inspect_rejects_html_with_an_excel_name(tmp_path):
     result = runner.invoke(app, ["inspect", str(file)])
 
     assert result.exit_code == 1
-    assert "its content is HTML" in result.stderr
+    assert result.stdout == ""
+    assert "type HTML, although its extension is .xls" in result.stderr
     assert "not supported yet" in result.stderr
 
 

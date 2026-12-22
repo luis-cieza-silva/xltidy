@@ -112,8 +112,8 @@ def test_warns_about_content_covered_by_a_merged_range(write, last_row):
     assert xlsx.sheets == xls.sheets
     assert xlsx.warnings == xls.warnings
     assert len(xlsx.warnings) == 1
-    assert "'Data': 1 cells have content covered" in xlsx.warnings[0]
-    assert "(B1)" in xlsx.warnings[0]
+    assert "covered by a merged range" in xlsx.warnings[0].message
+    assert xlsx.warnings[0].cells == ("B1",)
 
 
 def test_hidden_rows_and_columns_keep_their_values(write):
@@ -132,7 +132,9 @@ def test_hidden_rows_and_columns_keep_their_values(write):
     assert xlsx.warnings == xls.warnings
     assert len(xlsx.warnings) == 1
     # 8 cells in the row, and 4 columns in the other 3 rows.
-    assert "'Data': 20 of 32 cells" in xlsx.warnings[0]
+    assert "hidden rows or columns" in xlsx.warnings[0].message
+    assert xlsx.warnings[0].sheet == "Data"
+    assert len(xlsx.warnings[0].cells) == 20
 
 
 def test_hidden_columns_outside_the_used_range_are_ignored(write):
@@ -152,7 +154,8 @@ def test_warns_about_rows_too_short_to_read(write):
     assert xlsx.sheets[0].hidden_rows == set()
     assert xlsx.warnings == xls.warnings
     assert len(xlsx.warnings) == 1
-    assert "too short to read (A2)" in xlsx.warnings[0]
+    assert "too short to read" in xlsx.warnings[0].message
+    assert xlsx.warnings[0].cells == ("A2",)
 
 
 def test_rows_hidden_by_default(xlsx_file):
@@ -221,4 +224,5 @@ def test_number_formats_that_change_what_a_person_sees(tmp_path):
     assert read == cells
     assert xlsx.warnings == xls.warnings
     assert len(xlsx.warnings) == 1
-    assert "1 numbers divided by 1,000 (A1)" in xlsx.warnings[0]
+    assert "divided by 1,000" in xlsx.warnings[0].message
+    assert xlsx.warnings[0].cells == ("A1",)

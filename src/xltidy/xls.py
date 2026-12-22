@@ -18,12 +18,22 @@ from xlrd.compdoc import CompDoc
 
 from xltidy._shared import (
     add_layout,
-    impossible_dates_warning,
-    list_examples,
+    cell_warnings,
+    impossible_dates_warnings,
     scaled_numbers_warnings,
     simplify_number,
 )
-from xltidy.book import Book, Cell, CellType, Range, ReadError, Sheet, Visibility
+from xltidy.book import (
+    Book,
+    BookWarning,
+    Cell,
+    CellType,
+    Range,
+    ReadError,
+    Sheet,
+    Visibility,
+)
+from xltidy.detect import FileType
 
 _VISIBILITY = {
     0: Visibility.VISIBLE,
@@ -60,7 +70,7 @@ def _read(content: bytes, name: str) -> Book:
         ragged_rows=True,
         logfile=io.StringIO(),
     )
-    book = Book(name, sheets=[])
+    book = Book(name, FileType.XLS, sheets=[])
     worksheets = iter(workbook.sheets())
     for position, (sheet_name, visibility, kind) in enumerate(
         _list_sheets(content, workbook), start=1
@@ -74,9 +84,8 @@ def _read(content: bytes, name: str) -> Book:
             book.warnings += scaled_numbers_warnings(sheet)
             book.warnings += _read_layout(source, sheet)
         elif not sheet.is_chart:
-            book.warnings.append(
-                f"Sheet {sheet_name!r} holds macros, and its content was not read."
-            )
+            message = "This sheet holds macros, and its content was not read."
+            book.warnings.append(BookWarning(message, sheet_name))
         book.sheets.append(sheet)
     return book
 
@@ -107,7 +116,7 @@ def _list_sheets(content: bytes, workbook: xlrd.Book) -> Iterator[tuple[str, int
 
 def _read_cells(
     workbook: xlrd.Book, source: xlrd.sheet.Sheet, sheet: Sheet
-) -> list[str]:
+) -> list[BookWarning]:
     """Fill the sheet and return the warnings about its cells."""
     epoch = CALENDAR_MAC_1904 if workbook.datemode else CALENDAR_WINDOWS_1900
 
@@ -155,19 +164,18 @@ def _read_cells(
                         impossible_dates.append(cell.coordinate)
             sheet.cells[position] = cell
 
-    messages = []
-    if empty_texts:
-        messages.append(
-            f"Sheet {sheet.name!r}: {len(empty_texts)} cells hold empty text "
-            f"({list_examples(empty_texts)}). They may be formulas that were never "
-            "calculated. Open the file in Excel to check."
-        )
-    if impossible_dates:
-        messages.append(impossible_dates_warning(sheet.name, impossible_dates))
-    return messages
+    return [
+        *cell_warnings(
+            sheet,
+            empty_texts,
+            "These cells hold empty text. They may be formulas that were never "
+            "calculated. Open the file in Excel to check.",
+        ),
+        *impossible_dates_warnings(sheet, impossible_dates),
+    ]
 
 
-def _read_layout(source: xlrd.sheet.Sheet, sheet: Sheet) -> list[str]:
+def _read_layout(source: xlrd.sheet.Sheet, sheet: Sheet) -> list[BookWarning]:
     # xlrd counts from 0 and leaves out the end of each range.
     merged = [
         Range(first_row + 1, first_column + 1, end_row, end_column)

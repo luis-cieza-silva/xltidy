@@ -105,8 +105,8 @@ def test_impossible_date_keeps_its_number_and_warns(write):
 
     assert values(book.sheets[0]) == {"B2": (99_999_999, CellType.NUMBER)}
     assert len(book.warnings) == 1
-    assert "'Data'" in book.warnings[0]
-    assert "B2" in book.warnings[0]
+    assert book.warnings[0].sheet == "Data"
+    assert book.warnings[0].cells == ("B2",)
 
 
 def test_formula_without_saved_value_is_not_an_empty_cell(tmp_path):
@@ -122,8 +122,9 @@ def test_formula_without_saved_value_is_not_an_empty_cell(tmp_path):
     assert len(book.sheets[0].cells) == 7
     assert values(book.sheets[0])["A1"] == (None, CellType.NOT_CALCULATED)
     assert len(book.warnings) == 1
-    assert "'Data': 7 formulas" in book.warnings[0]
-    assert "(A1, A2, A3, A4, A5, ...)" in book.warnings[0]
+    assert "no saved value" in book.warnings[0].message
+    assert book.warnings[0].sheet == "Data"
+    assert len(book.warnings[0].cells) == 7
 
 
 def test_warns_when_formulas_may_hold_placeholders(write):
@@ -135,7 +136,7 @@ def test_warns_when_formulas_may_hold_placeholders(write):
 
     assert values(book.sheets[0]) == {"A1": (0, CellType.NUMBER)}
     assert len(book.warnings) == 1
-    assert "recalculated" in book.warnings[0]
+    assert "recalculated" in book.warnings[0].message
 
 
 def test_no_warning_without_formulas(write):

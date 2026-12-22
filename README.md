@@ -2,7 +2,24 @@
 
 A harness that helps an AI agent turn hard-to-read Excel files into tidy tables. The output is Python code that transforms the file without AI.
 
-**Status:** early development. It cannot read files yet.
+**Status:** early development. It can show what an Excel file contains, but it cannot transform it yet.
+
+## Inspect a file
+
+```
+xltidy inspect report.xlsx
+```
+
+Prints a summary of an `.xlsx` or `.xls` file: its sheets, a sample of the cells with their formatting, and warnings about anything that could lead to wrong data, such as hidden rows or numbers that Excel shows divided by 1,000. The summary has a size limit, so it fits in the context of an AI agent.
+
+To see all the cells of a sheet, or only some:
+
+```
+xltidy inspect report.xlsx --sheet "Table 1"
+xltidy inspect report.xlsx --sheet "Table 1" --range A1:F40
+```
+
+It shows up to 500 cells; use `--limit` to change it. Add `--json` to any of these to get JSON. If the file cannot be read, the exit code is not zero.
 
 > **Security warning:** xltidy runs code written by an AI model that has read your file. A crafted file could try to manipulate the model. Recipes run inside Docker to limit the damage, but this reduces the risk and does not remove it. Small local models may be easier to manipulate. Review a recipe before trusting it.
 
@@ -10,6 +27,15 @@ A harness that helps an AI agent turn hard-to-read Excel files into tidy tables.
 
 Harness que ayuda a un agente de IA a convertir Excel difíciles en tablas tidy. El resultado es código Python que transforma el archivo sin IA.
 
-**Estado:** desarrollo inicial. Todavía no lee archivos.
+**Estado:** desarrollo inicial. Ya muestra qué contiene un Excel, pero todavía no lo transforma.
+
+### Inspeccionar un archivo
+
+```
+xltidy inspect reporte.xlsx
+xltidy inspect reporte.xlsx --sheet "Cuadro 1" --range A1:F40
+```
+
+El primer comando resume un `.xlsx` o `.xls`: hojas, una muestra de las celdas y avisos sobre lo que podría llevar a datos incorrectos, como filas ocultas o cifras que Excel muestra divididas entre mil. El segundo muestra las celdas de una hoja o un rango. Agrega `--json` para obtener JSON.
 
 > **Aviso de seguridad:** xltidy ejecuta código escrito por un modelo de IA que leyó tu archivo. Un archivo preparado podría intentar manipular al modelo. Las recetas corren dentro de Docker para limitar el daño, pero eso reduce el riesgo y no lo elimina. Los modelos locales pequeños pueden ser más fáciles de manipular. Revisa una receta antes de confiar en ella.

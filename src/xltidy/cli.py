@@ -1,11 +1,20 @@
 """The `xltidy` command."""
 
+import json
 from pathlib import Path
-from typing import Annotated, NoReturn
+from typing import Annotated
 
 import typer
 
-from xltidy.detect import FileType, detect_file_type, extension_disagrees
+from xltidy.book import ReadError
+from xltidy.inspection import (
+    DEFAULT_CELL_LIMIT,
+    RequestError,
+    render,
+    show_cells,
+    summarize,
+)
+from xltidy.read import read_book
 
 app = typer.Typer(no_args_is_help=True)
 
@@ -20,28 +29,36 @@ def inspect(
     file: Annotated[
         Path, typer.Argument(exists=True, dir_okay=False, help="Excel file to read.")
     ],
+    sheet: Annotated[
+        str | None, typer.Option(help="Show the cells of this sheet.")
+    ] = None,
+    cell_range: Annotated[
+        str | None,
+        typer.Option("--range", help="Show only these cells, such as A1:F40."),
+    ] = None,
+    limit: Annotated[
+        int | None,
+        typer.Option(
+            min=1,
+            help="Most cells to show in a sheet or range. "
+            f"It is {DEFAULT_CELL_LIMIT} by default.",
+        ),
+    ] = None,
+    as_json: Annotated[
+        bool, typer.Option("--json", help="Print JSON instead of text.")
+    ] = False,
 ) -> None:
-    """Show what an Excel file contains."""
-    file_type = detect_file_type(file)
+    """Show what an Excel file contains.
 
-    if file_type is FileType.UNKNOWN:
-        _fail(
-            f"{file.name} is not a file type xltidy recognizes. "
-            "It may be empty, damaged, password-protected or in another format."
-        )
-    if extension_disagrees(file, file_type):
-        typer.echo(
-            f"Warning: {file.name} has the extension {file.suffix}, "
-            f"but its content is {file_type}.",
-            err=True,
-        )
-    if file_type not in (FileType.XLSX, FileType.XLS):
-        _fail(f"{file.name} is a file of type {file_type}, which is not supported yet.")
-
-    # Fail on purpose: exit code 0 would tell an agent that the file was read.
-    _fail(f"{file.name} is an {file_type} file, but inspect is not implemented yet.")
-
-
-def _fail(message: str) -> NoReturn:
-    typer.echo(f"Error: {message}", err=True)
-    raise typer.Exit(code=1)
+    Without options, print a summary of every sheet with a sample of its cells.
+    """
+    try:
+        book = read_book(file)
+        if sheet is None and cell_range is None and limit is None:
+            result = summarize(book)
+        else:
+            result = show_cells(book, sheet, cell_range, limit or DEFAULT_CELL_LIMIT)
+    except (ReadError, RequestError) as error:
+        typer.echo(f"Error: {error}", err=True)
+        raise typer.Exit(code=1) from error
+    typer.echo(json.dumps(result, ensure_ascii=False) if as_json else render(result))
