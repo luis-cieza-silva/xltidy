@@ -31,3 +31,5 @@ select = ["E", "F", "I", "B", "UP"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["docker: needs Docker running. Use `pytest -m docker` to run these."]
+addopts = "-m 'not docker'"
