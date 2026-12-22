@@ -5,9 +5,12 @@ import pytest
 
 from xltidy.detect import FileType, detect_file_type, extension_disagrees
 
+from .test_read import make_encrypted_xlsx
+
 MAIN = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"
 XLSM = "application/vnd.ms-excel.sheet.macroEnabled.main+xml"
 XLSB = "application/vnd.ms-excel.sheet.binary.macroEnabled.main"
+ODS = "application/vnd.oasis.opendocument.spreadsheet"
 WORD = (
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"
 )
@@ -120,20 +123,38 @@ def test_half_downloaded_workbooks_are_unknown(tmp_path, xlsx_file, xls_file):
 @pytest.mark.parametrize(
     "parts",
     [
-        content_types(XLSM),
-        content_types(XLSB),
         content_types(WORD),
-        {"mimetype": "application/vnd.oasis.opendocument.spreadsheet"},
+        {"mimetype": "application/vnd.oasis.opendocument.text"},
+        {"mimetype": f"{ODS} and more"},
         {"notes.txt": "hello"},
         {"[Content_Types].xml": "<not valid"},
         {"[Content_Types].xml": " " * 6_000_000},
     ],
-    ids=["xlsm", "xlsb", "docx", "ods", "zip", "broken", "huge"],
+    ids=["docx", "odt", "long", "zip", "broken", "huge"],
 )
 def test_other_zip_files_are_unknown(tmp_path, parts):
     path = make_zip(tmp_path / "file.xlsx", parts)
 
     assert detect_file_type(path) is FileType.UNKNOWN
+
+
+@pytest.mark.parametrize(
+    ("parts", "expected"),
+    [
+        (content_types(XLSM), FileType.XLSM),
+        (content_types(XLSB), FileType.XLSB),
+        ({"mimetype": ODS}, FileType.ODS),
+        ({"mimetype": f"{ODS}\n"}, FileType.ODS),
+    ],
+)
+def test_workbooks_that_are_not_read_yet(tmp_path, parts, expected):
+    path = make_zip(tmp_path / "file.xlsx", parts)
+
+    assert detect_file_type(path) is expected
+
+
+def test_xlsx_with_a_password(tmp_path):
+    assert detect(tmp_path, make_encrypted_xlsx()) is FileType.ENCRYPTED
 
 
 def test_the_made_up_zip_helper_can_look_like_an_xlsx(tmp_path):
@@ -159,6 +180,8 @@ def test_ole2_container_without_a_workbook_is_unknown(tmp_path, xls_file):
         ("a.XLSX", FileType.XLSX, False),
         ("a.xls", FileType.HTML, True),
         ("a.xlsm", FileType.XLSX, True),
+        ("a.xlsm", FileType.XLSM, False),
+        ("a.ods", FileType.ODS, False),
         ("a.csv", FileType.XLSX, True),
         ("a.dat", FileType.XLSX, False),
         ("a", FileType.XLSX, False),

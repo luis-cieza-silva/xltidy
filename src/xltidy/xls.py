@@ -28,6 +28,7 @@ from xltidy.book import (
     BookWarning,
     Cell,
     CellType,
+    EncryptedError,
     Range,
     ReadError,
     Sheet,
@@ -57,6 +58,9 @@ def read_xls(path: Path) -> Book:
     try:
         return _read(path.read_bytes(), path.name)
     except Exception as error:
+        # xlrd has no error of its own for this.
+        if isinstance(error, xlrd.XLRDError) and "encrypted" in str(error):
+            raise EncryptedError(path.name) from error
         # A damaged file can fail anywhere inside xlrd.
         raise ReadError(f"{path.name} cannot be read: {error}") from error
 
