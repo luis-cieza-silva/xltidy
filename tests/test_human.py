@@ -1,6 +1,7 @@
 """What people see. The complete output, for AI agents, is tested with each command."""
 
 import io
+from datetime import date
 
 import pytest
 import xlsxwriter
@@ -148,6 +149,28 @@ def test_a_right_result():
     assert "✓  Totals add up                         1 of 1 totals" in text
     assert "What is wrong" not in text
     assert "Please review" not in text
+
+
+def test_numbers_and_dates_are_whole_in_a_narrow_window():
+    row = {
+        "first_text": Value("x" * 40, "Data!A1"),
+        "a_date": Value(date(2024, 12, 31), "Data!A1"),
+        "second_text": Value("y" * 40, "Data!A1"),
+        "an_amount": Value(1234567.25, "Data!A1"),
+    }
+    book = make_book(make_sheet([["x"]]))
+    checked = run_checks(book, Result([Table("t", [row])]))
+
+    text = draw(lambda screen: screen.show_checked(checked), width=60)
+    assert "2024-12-31" in text
+    assert "1,234,567.25" in text
+    assert "an_amount" in text
+
+    # If the columns do not fit, the last ones are counted instead of cut.
+    text = draw(lambda screen: screen.show_checked(checked), width=40)
+    assert "2024-12-31" in text
+    assert "1,234" not in text
+    assert "… 1 more column\n" in text
 
 
 def test_a_wrong_result():

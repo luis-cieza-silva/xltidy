@@ -1,5 +1,7 @@
 """Run every check on the result of a recipe, and describe them for an AI agent."""
 
+import re
+import unicodedata
 from dataclasses import dataclass
 
 from xltidy.book import Book
@@ -9,10 +11,16 @@ from xltidy.report import Report, quote
 from xltidy.result import Result
 from xltidy.totals_check import check_totals
 
+_BAD_NAME = (
+    "These names are hard to use in databases and code. Use lowercase letters without "
+    "accents, numbers and _."
+)
+
 
 @dataclass(slots=True)
 class Checked:
     result: Result
+    names: Report
     origins: Report
     coverage: Coverage
     totals: Report
@@ -21,7 +29,7 @@ class Checked:
     def report(self) -> Report:
         """What all the checks found together."""
         report = Report()
-        for part in (self.origins, self.coverage.report, self.totals):
+        for part in (self.names, self.origins, self.coverage.report, self.totals):
             report.add(part)
         return report
 
@@ -34,6 +42,7 @@ class Checked:
                 f"  Table {quote(table.name)}: {len(table.rows):,} rows ({columns})"
             )
         lines += [
+            self.names.render(),
             "",
             "Comparing the values with the cells they cite:",
             f"  Values: {self.result.count_values():,}",
@@ -60,7 +69,31 @@ class Checked:
 def run_checks(book: Book, result: Result) -> Checked:
     return Checked(
         result,
+        check_names(result),
         check_origins(book, result),
         check_coverage(book, result),
         check_totals(book, result),
     )
+
+
+def check_names(result: Result) -> Report:
+    """Warn about names of tables and columns that are hard to use elsewhere."""
+    report = Report()
+    for table in result.tables:
+        where = f"Table {quote(table.name)}"
+        names = [(where, table.name)]
+        names += [(f"{where}, column {quote(name)}", name) for name in table.columns]
+        for description, name in names:
+            better = _simplify(name)
+            # Other alphabets have no simple form, so there is nothing to suggest.
+            if better and better != name:
+                report.warn(_BAD_NAME, f"{description}: {better} is better")
+    return report
+
+
+def _simplify(name: str) -> str:
+    """Turn "Región Sur" into "region_sur"."""
+    # In Spanish, "año" (year) without its ñ is another word, and not a nice one.
+    name = re.sub(r"\baño", "anio", unicodedata.normalize("NFC", name.lower()))
+    plain = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()
+    return re.sub(r"[^a-z0-9]+", "_", plain).strip("_")
