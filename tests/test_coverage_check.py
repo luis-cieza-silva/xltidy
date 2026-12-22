@@ -7,7 +7,7 @@ from typer.testing import CliRunner
 from xltidy.book import Book, Cell, CellType, Range, Sheet, Visibility
 from xltidy.cli import app
 from xltidy.coverage_check import (
-    _HIDDEN,
+    _HIDDEN_LEFT_OUT,
     _HIDDEN_USED,
     _NOTHING,
     _NUMBERS,
@@ -60,7 +60,7 @@ def test_everything_is_used_or_discarded():
     assert not coverage.report.warnings
     assert coverage.report.checks == {"No content was left out": "Passed: 7 cells"}
     assert coverage.render().splitlines() == [
-        "  Sheet 'Data': 7 cells. In tables: 5. Discarded: 2. Hidden: 0. Left out: 0.",
+        "  Sheet 'Data': 7 cells. In tables: 5. Discarded: 2. Left out: 0.",
         "  Discarded as 'header': 1 cell",
         "  Discarded as 'source': 1 cell",
     ]
@@ -150,20 +150,42 @@ def test_a_total_must_be_used_or_discarded_too():
     assert examples(coverage.report.failures) == ["'Data', A2: 1"]
 
 
-def test_hidden_content_is_not_required_but_is_reported():
+def test_hidden_content_is_used_or_discarded_too():
     secret = make_sheet([[1, 2]], "Secret", visibility=Visibility.VERY_HIDDEN)
 
     coverage = check(
         make_sheet(TABLE, hidden_rows={3}), secret, used=USED[:3], discarded=DISCARDED
     )
 
-    assert coverage.report.passed
-    assert examples(coverage.report.warnings) == [
-        "'Data': 2 cells",
-        "'Secret': 2 cells",
+    assert not coverage.report.passed
+    assert list(coverage.report.failures) == [_HIDDEN_LEFT_OUT]
+    assert examples(coverage.report.failures) == [
+        "'Data', row 3, from A3: 2 cells, similar to the visible table next to it",
+        "'Secret', the whole sheet, from A1: 2 cells",
     ]
-    assert _HIDDEN in coverage.report.warnings
-    assert "Hidden: 2. Left out: 0." in coverage.render()
+    assert "Left out: 2. Hidden in Excel: 2." in coverage.render()
+
+
+def test_hidden_content_can_be_discarded():
+    secret = make_sheet([[1, 2]], "Secret", visibility=Visibility.HIDDEN)
+    discarded = [*DISCARDED, Discard("Secret", "A1:B1", "a copy")]
+
+    coverage = check(make_sheet(TABLE), secret, used=USED, discarded=discarded)
+
+    assert coverage.report.passed
+    # As with visible content, discarded numbers need a look.
+    assert list(coverage.report.warnings) == [_NUMBERS]
+
+
+def test_visible_and_hidden_content_left_out_are_told_apart():
+    coverage = check(make_sheet(TABLE, hidden_rows={3}), used=USED[:1])
+
+    assert examples(coverage.report.failures) == [
+        "'Data', A1: 'Region'",
+        "'Data', A2:B2: 2 cells, the first is 'Lima'",
+        "'Data', A4: 'Source: made up'",
+        "'Data', row 3, from A3: 2 cells, similar to the visible table next to it",
+    ]
 
 
 def test_hidden_content_in_the_tables_warns():
@@ -173,7 +195,7 @@ def test_hidden_content_in_the_tables_warns():
 
     assert coverage.report.passed
     assert list(coverage.report.warnings) == [_HIDDEN_USED]
-    assert "Hidden: 0." in coverage.render()
+    assert "Left out: 0. Hidden in Excel: 3." in coverage.render()
 
 
 def test_what_counts_as_content():

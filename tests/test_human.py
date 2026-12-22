@@ -8,7 +8,7 @@ import xlsxwriter
 from rich.console import Console
 from typer.testing import CliRunner
 
-from xltidy.book import Book, CellType
+from xltidy.book import Book, CellType, Visibility
 from xltidy.checks import run_checks
 from xltidy.cli import app
 from xltidy.detect import FileType
@@ -105,6 +105,21 @@ def test_numbers(value, shown):
     data = show_cells(make_book(sheet), None, None)
 
     assert f"  1  {shown:>3}\n" in draw(lambda screen: screen.show_sheet(data))
+
+
+def test_hidden_content_has_its_own_section():
+    rows = [["Region", 2023, 2024], ["Lima", 1, 2], ["Cusco", 3, 4]]
+    secret = make_sheet([["draft"]], "Secret", visibility=Visibility.HIDDEN)
+    book = make_book(make_sheet(rows, hidden_columns={2}), secret)
+
+    summary, sheets = summarize(book), list_sheets(book)
+    text = draw(lambda screen: screen.show_summary(summary, sheets, "report.xlsx"))
+
+    assert "Hidden in Excel\n" in text
+    assert (
+        "! Data: column B, 3 cells. Similar to the visible table next to it.\n" in text
+    )
+    assert "! Secret: the whole sheet, 1 cell.\n" in text
 
 
 def test_the_summary_shows_each_sheet_in_one_line():

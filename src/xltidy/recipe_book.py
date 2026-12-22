@@ -34,6 +34,8 @@ class RecipeCell:
 
     sheet: str
     source: Cell
+    # Whether Excel hides it, with its sheet, its row or its column.
+    hidden: bool = False
 
     @property
     def value(self) -> CellValue:
@@ -78,11 +80,12 @@ class RecipeCell:
 class RecipeSheet:
     def __init__(self, sheet: Sheet, *, with_hidden: bool):
         self._sheet = sheet
-        self._cells = {
-            position: RecipeCell(sheet.name, cell)
-            for position, cell in sorted(sheet.cells.items())
-            if with_hidden or not sheet.is_hidden(cell)
-        }
+        is_hidden_sheet = sheet.visibility is not Visibility.VISIBLE
+        self._cells = {}
+        for position, cell in sorted(sheet.cells.items()):
+            hidden = is_hidden_sheet or sheet.is_hidden(cell)
+            if with_hidden or not hidden:
+                self._cells[position] = RecipeCell(sheet.name, cell, hidden)
         self._rows: dict[int, list[RecipeCell]] = defaultdict(list)
         self._columns: dict[int, list[RecipeCell]] = defaultdict(list)
         for (row, column), cell in self._cells.items():
@@ -138,7 +141,10 @@ class RecipeSheet:
         empty = Range(row, _column_number(column), row, _column_number(column))
         coordinate = str(empty).split(":")[0]
         if (row, empty.first_column) in self._sheet.cells:
-            raise RecipeError(f"{self.name}!{coordinate} is hidden.")
+            raise RecipeError(
+                f"{self.name}!{coordinate} is hidden. Use book.with_hidden() if it "
+                "belongs to the table."
+            )
         return Value(None, f"{self.name}!{coordinate}")
 
     def find(self, text: str, match: Match = "exact") -> RecipeCell:
@@ -166,7 +172,7 @@ class RecipeSheet:
 
 
 class RecipeBook:
-    """A workbook without its hidden sheets, rows and columns."""
+    """A workbook without its hidden content, unless you use `with_hidden`."""
 
     def __init__(self, book: Book, *, with_hidden: bool = False):
         self._book = book
@@ -187,7 +193,11 @@ class RecipeBook:
         return f"{FILE_ORIGIN}{self.name}"
 
     def with_hidden(self) -> "RecipeBook":
-        """The same workbook with its hidden content. Only if the user asked for it."""
+        """The same workbook with its hidden content.
+
+        Use it for hidden content that continues the visible table, such as earlier
+        years. Discard the rest with a reason. `cell.hidden` tells which one it is.
+        """
         return RecipeBook(self._book, with_hidden=True)
 
     def find_sheet(self, name: str, match: Match = "exact") -> RecipeSheet:
