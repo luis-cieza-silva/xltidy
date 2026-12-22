@@ -90,7 +90,7 @@ def test_a_tolerance_that_hides_an_error_warns():
     assert "The difference is 5, 20.0% of the figure." in report.render()
     assert "Rounding explains up to 1.5" in report.render()
     assert report.has_doubts
-    assert report.checks[CHECK_NAME].endswith("1 totals, 1 with differences to review")
+    assert report.checks[CHECK_NAME].endswith("1 totals, 1 with an accepted difference")
 
 
 def test_a_tiny_difference_warns_without_doubts():

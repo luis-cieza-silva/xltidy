@@ -50,7 +50,7 @@ def check_totals(book: Book, result: Result) -> Report:
     label = "Passed" if verified else "Not checked"
     outcome = f"{label}: {verified:,} of {len(result.totals):,} totals"
     if accepted := report.warnings.get(_LARGE_TOLERANCE):
-        outcome += f", {accepted.count:,} with differences to review"
+        outcome += f", {accepted.count:,} with an accepted difference"
     report.checks[CHECK_NAME] = outcome if report.passed else "Failed"
     return report
 
