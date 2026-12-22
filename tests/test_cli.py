@@ -59,7 +59,7 @@ def test_the_examples_in_the_help_are_valid(monkeypatch, tmp_path, xlsx_file, co
 
 
 def test_inspect_prints_a_summary(xlsx_file):
-    result = runner.invoke(app, ["inspect", str(xlsx_file)])
+    result = runner.invoke(app, ["inspect", str(xlsx_file), "--ai"])
 
     assert result.exit_code == 0
     assert "report.xlsx (.xlsx), 1 sheet" in result.stdout
@@ -70,7 +70,7 @@ def test_inspect_prints_a_summary(xlsx_file):
 def test_inspect_warns_when_the_extension_is_wrong(xlsx_file):
     file = xlsx_file.rename(xlsx_file.with_suffix(".xls"))
 
-    result = runner.invoke(app, ["inspect", str(file)])
+    result = runner.invoke(app, ["inspect", str(file), "--ai"])
 
     assert result.exit_code == 0
     assert "Warning: The extension is .xls, but the content is .xlsx" in result.stdout
@@ -91,7 +91,7 @@ def test_inspect_json_is_valid_and_has_the_warnings(xlsx_file):
     "option", [["--range", "A1"], ["--sheet", "Sheet1"], ["--sheet", "-1"]]
 )
 def test_inspect_prints_cells(xls_file, option):
-    result = runner.invoke(app, ["inspect", str(xls_file), *option])
+    result = runner.invoke(app, ["inspect", str(xls_file), "--ai", *option])
 
     assert result.exit_code == 0
     assert "Cells in A1:A1:" in result.stdout
@@ -113,7 +113,7 @@ def test_inspect_errors_leave_the_output_empty(xlsx_file, options, message):
 
 
 def test_inspect_lists_the_sheets(xlsx_file):
-    text = runner.invoke(app, ["inspect", str(xlsx_file), "--list-sheets"])
+    text = runner.invoke(app, ["inspect", str(xlsx_file), "--list-sheets", "--ai"])
     data = runner.invoke(app, ["inspect", str(xlsx_file), "--list-sheets", "--json"])
 
     assert "1 sheet" in text.stdout

@@ -1,0 +1,241 @@
+"""What people see. The complete output, for AI agents, is tested with each command."""
+
+import io
+
+import pytest
+import xlsxwriter
+from rich.console import Console
+from typer.testing import CliRunner
+
+from xltidy.book import Book, CellType
+from xltidy.checks import run_checks
+from xltidy.cli import app
+from xltidy.detect import FileType
+from xltidy.human import Screen
+from xltidy.inspection import list_sheets, show_cells, summarize
+from xltidy.recipe import Discard, Result, Table, Total, Value
+
+from .test_coverage_check import make_sheet
+from .test_program import RECIPE
+
+
+def draw(show, width=100, encoding="utf-8", **options):
+    """Return what `show` prints on a terminal of this width."""
+    file = io.TextIOWrapper(io.BytesIO(), encoding=encoding, newline="")
+    show(Screen(Console(file=file, width=width, highlight=False, **options)))
+    file.flush()
+    return file.buffer.getvalue().decode(encoding)
+
+
+def make_book(*sheets):
+    return Book("report.xlsx", FileType.XLSX, list(sheets))
+
+
+def draw_cells(rows, width=100, cells=None, **options):
+    book = make_book(make_sheet(rows, **options))
+    data = show_cells(book, None, cells)
+    text = draw(lambda screen: screen.show_sheet(data), width)
+    return text.partition("\nCells ")[2].splitlines()[1:]
+
+
+ROWS = [
+    ["Exports by sector, 2024"],
+    ["Sector", "Jan", "Feb"],
+    ["Copper", 1258549981.34, 0.8345160538837944],
+    ["Year", 2024, 5],
+]
+
+
+def test_cells_are_placed_as_in_excel():
+    lines = draw_cells(ROWS)
+
+    assert lines[:5] == [
+        "     A       B                 C",
+        "  1  Exports by sector, 2024",
+        "  2  Sector  Jan               Feb",
+        "  3  Copper  1,258,549,981.34  0.8345",
+        "  4  Year                2024       5",
+    ]
+    assert "Some numbers are rounded here to be easy to read, not in the file." in lines
+
+
+def test_a_long_text_never_covers_another_cell():
+    lines = draw_cells([["x" * 60, "next"], ["y" * 60, None]])
+
+    assert lines[1] == f"  1  {'x' * 23}…  next"
+    assert lines[2] == f"  2  {'y' * 60}"
+
+
+def test_a_gap_between_rows_is_visible():
+    lines = draw_cells([["a"], [None], [None], ["b"]])
+
+    assert lines[1:4] == ["  1  a", "", "  4  b"]
+
+
+def test_columns_that_do_not_fit_are_counted():
+    lines = draw_cells([[f"column {n}" for n in range(20)]], width=60)
+
+    assert all(len(line) <= 60 for line in lines)
+    assert "… 15 more columns on the right." in "\n".join(lines)
+
+
+def test_hidden_cells_are_mentioned():
+    text = "\n".join(draw_cells([["a"], ["b"]], hidden_rows={2}))
+
+    assert "Excel hides, shown in gray: 1." in text
+
+
+@pytest.mark.parametrize(
+    ("value", "shown"),
+    [
+        (0, "0"),
+        (2024, "2024"),
+        (1234567, "1,234,567"),
+        (-0.5, "-0.5"),
+        (1234.5, "1,234.50"),
+        (0.00001234, "1.23e-05"),
+        (True, "TRUE"),
+    ],
+)
+def test_numbers(value, shown):
+    sheet = make_sheet([[value]])
+    if value is True:
+        sheet.cells[1, 1] = type(sheet.cells[1, 1])(1, 1, True, CellType.BOOLEAN)
+    data = show_cells(make_book(sheet), None, None)
+
+    assert f"  1  {shown:>3}\n" in draw(lambda screen: screen.show_sheet(data))
+
+
+def test_the_summary_shows_each_sheet_in_one_line():
+    sheets = [make_sheet(ROWS, f"20{n}") for n in range(10, 60)]
+    book = make_book(*sheets)
+
+    text = draw(
+        lambda s: s.show_summary(summarize(book), list_sheets(book), "my report.xlsx")
+    )
+
+    assert "2010      10  A1:C4" in " ".join(text.split("  1  ")[1].split("\n")[:1])
+    assert "… 10 more. Use --list-sheets to see all." in text
+    assert "First rows of 2010" in text
+    assert "xltidy inspect 'my report.xlsx' --sheet 2010" in text
+    assert len(text.splitlines()) < 70
+
+
+def check(rows, *values, discarded=(), totals=()):
+    table = Table("prices", [{"n": Value(*v), "file": FILE} for v in values])
+    result = Result([table], list(discarded), list(totals))
+    checked = run_checks(make_book(make_sheet(rows)), result)
+    return draw(lambda screen: screen.show_checked(checked))
+
+
+FILE = Value("report.xlsx", "file:report.xlsx")
+
+
+def test_a_right_result():
+    values = [(n, f"Data!A{n}") for n in range(1, 8)]
+
+    text = check(
+        [[1], [2], [3], [4], [5], [6], [7], [28]],
+        *values,
+        discarded=[Discard("Data", "A8", "total")],
+        totals=[Total("Data!A8", "Data!A1:A7")],
+    )
+
+    assert "  prices  7 rows" in text
+    assert "… 2 more rows" in text
+    assert "1 cell  total" in text
+    assert "✓  Every value is in the cells it cites  14 values" in text
+    assert "✓  Totals add up                         1 of 1 totals" in text
+    assert "What is wrong" not in text
+    assert "Please review" not in text
+
+
+def test_a_wrong_result():
+    text = check([[1], [2]], (5, "Data!A1"))
+
+    assert "✗ The value is not in the cells it cites." in text
+    assert "'Data', A2: 2" in text
+    assert "✗  Every value is in the cells it cites  Failed" in text
+    assert "!  Totals add up                         Not checked: the recipe" in text
+
+
+def test_texts_cannot_add_styles_or_control_the_terminal():
+    bad = "[red]a[/red]\x1b[2J\n\u202eb"
+    table = Table(bad, [{bad: Value(bad, "Data!A1")}])
+    result = Result([table], [Discard("Data", "A2", bad)])
+    book = make_book(make_sheet([[bad], [bad]], "Data"))
+    book.sheets[0].name = "Data"
+    checked = run_checks(book, result)
+
+    def show(screen):
+        screen.show_checked(checked)
+        screen.show_summary(summarize(book), list_sheets(book), bad)
+
+    text = draw(show, width=200)
+
+    assert "\x1b" not in text
+    assert "\u202e" not in text
+    assert "[red]a[/red]\\x1b[2J \\u202eb" in text
+
+
+def test_a_terminal_with_few_characters():
+    text = draw(
+        lambda s: s.show_checked(
+            run_checks(
+                make_book(make_sheet([["ñandú"]])),
+                Result([Table("t", [{"a": Value("ñandú", "Data!A1")}])]),
+            )
+        ),
+        encoding="ascii",
+    )
+
+    assert "OK  Every value" in text
+    assert "?and?" in text
+
+
+# The commands.
+
+
+@pytest.fixture
+def files(tmp_path):
+    file, recipe = tmp_path / "report.xlsx", tmp_path / "recipe.py"
+    with xlsxwriter.Workbook(file) as workbook:
+        workbook.add_worksheet().write("A1", "Region")
+    recipe.write_text(RECIPE)
+    return str(file), str(recipe)
+
+
+def test_the_commands_are_for_people_by_default(files):
+    file, recipe = files
+
+    def run(*arguments):
+        result = CliRunner().invoke(app, arguments)
+        assert result.exit_code == 0, result.output
+        return result.stdout
+
+    assert "First rows of Sheet1" in run("inspect", file)
+    assert "Cells A1:A1" in run("inspect", file, "--sheet", "1")
+    assert "Sheet1" in run("inspect", file, "--list-sheets")
+    assert "✓ Everything is right" in run("check", file, "--recipe", recipe)
+    # Without line breaks in the path, even if it is longer than the terminal.
+    saved = file.replace("report", "report_tidy")
+    assert f"✓ Saved: {saved}\n" in run("convert", file, "--recipe", recipe)
+    assert "✓" not in run("check", file, "--recipe", recipe, "--ai")
+
+
+def test_a_failure_is_clear(files):
+    file, recipe = files
+    with open(recipe, "w") as code:
+        code.write(RECIPE.replace("Value(cell.text, cell)", "Value('Lima', cell)"))
+
+    for command in ("check", "convert"):
+        result = CliRunner().invoke(app, [command, file, "--recipe", recipe])
+        assert result.exit_code == 1
+        assert "✗ Failed." in result.stdout
+
+
+def test_ai_and_json_do_not_go_together(files):
+    result = CliRunner().invoke(app, ["inspect", files[0], "--ai", "--json"])
+
+    assert result.exit_code == 1
+    assert "not both" in result.stderr

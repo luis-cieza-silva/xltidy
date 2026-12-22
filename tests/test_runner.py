@@ -72,7 +72,15 @@ def test_docker_option_never_runs_without_docker(monkeypatch, xlsx_file, recipe)
     monkeypatch.setenv("PATH", "")
 
     result = CliRunner().invoke(
-        app, ["check", str(xlsx_file), "--recipe", str(recipe("return 1")), "--docker"]
+        app,
+        [
+            "check",
+            str(xlsx_file),
+            "--recipe",
+            str(recipe("return 1")),
+            "--ai",
+            "--docker",
+        ],
     )
 
     assert result.exit_code == 1
@@ -100,7 +108,9 @@ def test_check_works_without_docker(monkeypatch, tmp_path, xlsx_file):
     path = tmp_path / "recipe.py"
     path.write_text(RECIPE)
 
-    result = CliRunner().invoke(app, ["check", str(xlsx_file), "--recipe", str(path)])
+    result = CliRunner().invoke(
+        app, ["check", str(xlsx_file), "--recipe", str(path), "--ai"]
+    )
 
     assert result.exit_code == 0, result.stderr
     assert "Result: passed." in result.stdout
@@ -113,7 +123,9 @@ def test_a_recipe_with_concerns_warns_and_still_runs(tmp_path, xlsx_file):
     path = tmp_path / "recipe.py"
     path.write_text("import platform\n" + RECIPE)
 
-    result = CliRunner().invoke(app, ["check", str(xlsx_file), "--recipe", str(path)])
+    result = CliRunner().invoke(
+        app, ["check", str(xlsx_file), "--recipe", str(path), "--ai"]
+    )
 
     assert result.exit_code == 0, result.stderr
     assert "Line 1: imports 'platform'" in result.stderr
@@ -175,7 +187,7 @@ def test_check_compares_the_result(monkeypatch, xlsx_file, recipe, value, exit_c
     monkeypatch.setattr(cli, "run_recipe", lambda *args, **kwargs: result)
 
     output = CliRunner().invoke(
-        app, ["check", str(xlsx_file), "--recipe", str(recipe("return 1"))]
+        app, ["check", str(xlsx_file), "--recipe", str(recipe("return 1")), "--ai"]
     )
 
     assert output.exit_code == exit_code
@@ -211,7 +223,7 @@ def test_check_command(tmp_path, xlsx_file, left_behind):
     path.write_text(RECIPE)
 
     result = CliRunner().invoke(
-        app, ["check", str(xlsx_file), "--recipe", str(path), "--docker"]
+        app, ["check", str(xlsx_file), "--recipe", str(path), "--ai", "--docker"]
     )
 
     assert result.exit_code == 0, result.stderr
@@ -226,7 +238,7 @@ def test_check_command_with_a_wrong_value(tmp_path, xlsx_file):
     path.write_text(RECIPE.replace("Value(cell.text, cell)", "Value('Lima', cell)"))
 
     result = CliRunner().invoke(
-        app, ["check", str(xlsx_file), "--recipe", str(path), "--docker"]
+        app, ["check", str(xlsx_file), "--recipe", str(path), "--ai", "--docker"]
     )
 
     assert result.exit_code == 1

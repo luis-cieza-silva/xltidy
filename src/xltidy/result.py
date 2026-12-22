@@ -173,6 +173,9 @@ class Result:
                 raise InvalidResultError(f"Two tables have the name {table.name!r}.")
             names.add(table.name.casefold())
 
+    def count_values(self) -> int:
+        return sum(len(table.rows) * len(table.columns) for table in self.tables)
+
     def to_json(self) -> str:
         return json.dumps(
             {

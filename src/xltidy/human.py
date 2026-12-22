@@ -1,0 +1,411 @@
+"""What people see in the terminal.
+
+It leaves out details to be easy to read. AI agents get everything, in plain text or
+JSON, from `Checked.render` and `inspection`.
+"""
+
+import shlex
+from collections.abc import Sequence
+from datetime import datetime, time
+
+from openpyxl.utils import get_column_letter, range_boundaries
+from rich.cells import cell_len, set_cell_size
+from rich.console import Console
+from rich.padding import Padding
+from rich.table import Table as Grid
+from rich.text import Text
+
+from xltidy.book import CellType, CellValue
+from xltidy.checks import Checked
+from xltidy.report import Finding
+from xltidy.result import Table
+
+_PREVIEW_ROWS = 5
+_PREVIEW_COLUMNS = 8
+_PREVIEW_WIDTH = 30
+_MAX_TABLES = 5
+_MAX_SHEETS = 40
+_MAX_REASONS = 8
+_WARNING_EXAMPLES = 1
+_MAX_CELL_WIDTH = 24
+_MIN_CELL_WIDTH = 3
+# Not every terminal can show these.
+_SYMBOLS = {"✓": "OK", "✗": "X", "…": "...", "·": "-"}
+
+
+class Screen:
+    """Prints to the terminal, with colors only if it has them."""
+
+    def __init__(self, console: Console | None = None):
+        self._console = console or Console(highlight=False)
+        self._shortened_numbers = False
+
+    # check and convert
+
+    def show_checked(self, checked: Checked) -> None:
+        report = checked.report
+        self._title("Tables")
+        for table in checked.result.tables[:_MAX_TABLES]:
+            self._show_table(table)
+        if len(checked.result.tables) > _MAX_TABLES:
+            more = _count(len(checked.result.tables) - _MAX_TABLES, "more table")
+            self._print(f"  … {more}\n", style="dim")
+
+        if checked.coverage.reasons:
+            self._title("Not in the tables, and why")
+            self._show_discarded(checked)
+        if report.warnings:
+            self._title("Please review", style="bold yellow")
+            self._show_findings(report.warnings, "!", "yellow", _WARNING_EXAMPLES)
+        if report.failures:
+            self._title("What is wrong", style="bold red")
+            self._show_findings(report.failures, "✗", "red", None)
+
+        self._title("Checks")
+        grid = Grid.grid(padding=(0, 2))
+        for name, outcome in report.checks.items():
+            status, _, detail = outcome.partition(": ")
+            mark, style = {
+                "Passed": ("✓", "green"),
+                "Failed": ("✗", "red"),
+            }.get(status, ("!", "yellow"))
+            text = detail if status == "Passed" else outcome
+            grid.add_row(self._text(f"  {mark}", style), name, self._text(text, "dim"))
+        self._console.print(grid)
+        self._print()
+        self._note_numbers()
+
+    def show_end(self, passed: bool, message: str) -> None:
+        mark, style = ("✓", "bold green") if passed else ("✗", "bold red")
+        self._print_whole(f"{mark} {message}", style=style)
+
+    def _show_table(self, table: Table) -> None:
+        columns = table.columns[:_PREVIEW_COLUMNS]
+        grid = Grid(box=None, padding=(0, 2, 0, 0), header_style="bold cyan")
+        rows = [[row[name].value for name in columns] for row in table.rows]
+        rows = rows[:_PREVIEW_ROWS]
+        for index, name in enumerate(columns):
+            is_number = any(_is_number(row[index]) for row in rows)
+            grid.add_column(
+                self._text(_one_line(name)),
+                justify="right" if is_number else "left",
+                no_wrap=True,
+                overflow="ellipsis",
+                max_width=_PREVIEW_WIDTH,
+            )
+        for row in rows:
+            grid.add_row(*(self._text(self._format(value)) for value in row))
+
+        name = Text.assemble("  ", (_one_line(table.name), "bold"))
+        name.append(f"  {_count(len(table.rows), 'row')}", style="dim")
+        self._console.print(name)
+        self._console.print(Padding(grid, (0, 0, 0, 4)))
+        more = []
+        if len(table.rows) > len(rows):
+            more.append(_count(len(table.rows) - len(rows), "more row"))
+        if len(table.columns) > len(columns):
+            more.append(_count(len(table.columns) - len(columns), "more column"))
+        if more:
+            self._print(f"    … {' and '.join(more)}", style="dim")
+        self._print()
+
+    def _show_discarded(self, checked: Checked) -> None:
+        grid = Grid.grid(padding=(0, 2))
+        grid.add_column(justify="right")
+        reasons = checked.coverage.reasons.most_common()
+        for reason, count in reasons[:_MAX_REASONS]:
+            grid.add_row(f"  {_count(count, 'cell')}", self._text(_one_line(reason)))
+        self._console.print(grid)
+        if len(reasons) > _MAX_REASONS:
+            more = _count(len(reasons) - _MAX_REASONS, "more reason")
+            self._print(f"  … {more}", style="dim")
+        self._print()
+
+    def _show_findings(
+        self, findings: dict[str, Finding], mark: str, style: str, limit: int | None
+    ) -> None:
+        for message, finding in findings.items():
+            line = self._text(message)
+            if finding.count > 1:
+                line.append(f" ({finding.count:,} times)", style="dim")
+            self._print_item(mark, style, line)
+            examples = finding.examples[:limit]
+            for example in examples:
+                # It is already in one line and without control characters.
+                self._console.print(Padding(self._text(example, "dim"), (0, 0, 0, 6)))
+            if examples and finding.count > len(examples):
+                more = f"… {finding.count - len(examples):,} more"
+                self._print(f"      {more}", style="dim")
+        self._print()
+
+    # inspect
+
+    def show_summary(self, summary: dict, sheets: dict, path: str) -> None:
+        """Show every sheet, and the first rows of the first one with content."""
+        self._show_file(summary)
+        self._show_sheets(sheets["sheets"])
+        self._show_warnings(summary["warnings"])
+        for sheet in summary["sheets"]:
+            if sample := sheet.get("sample"):
+                self._title(f"First rows of {_one_line(sheet['name'])}")
+                left_out = sample["cells_left_out"]
+                self._show_cells(sample["cells"], max(left_out.values(), default=0))
+                command = ["xltidy", "inspect", path, "--sheet", sheet["name"]]
+                self._print("To see all its cells:", style="dim")
+                self._print_whole(f"  {_one_line(shlex.join(command))}", style="dim")
+                self._print()
+                break
+        self._note_numbers()
+
+    def show_sheets(self, sheets: dict) -> None:
+        self._show_file(sheets)
+        self._show_sheets(sheets["sheets"], limit=None)
+
+    def show_sheet(self, data: dict) -> None:
+        """Show the cells of one sheet, placed as in Excel."""
+        self._show_file(data)
+        self._show_sheets(data["sheets"])
+        self._show_warnings(data["warnings"])
+        where = f" {data['range']}" if data["range"] else ""
+        self._title(f"Cells{where}")
+        if data["cells"]:
+            self._show_cells(data["cells"])
+            if hidden := sum("hidden" in cell for cell in data["cells"]):
+                text = f"Cells here that Excel hides, shown in gray: {hidden:,}."
+                self._print(text, style="yellow")
+        else:
+            self._print("  There are none.\n")
+        if "omitted" in data:
+            self._print(data["omitted"], style="yellow")
+        self._note_numbers()
+
+    def _show_file(self, data: dict) -> None:
+        line = Text(_one_line(data["file"]), style="bold")
+        line.append(f"  {data['type']}", style="dim")
+        self._print()
+        self._console.print(line)
+        self._print()
+
+    def _show_sheets(self, sheets: list[dict], limit: int | None = _MAX_SHEETS) -> None:
+        grid = Grid(box=None, padding=(0, 2, 0, 0), header_style="bold cyan")
+        grid.add_column("  #", justify="right")
+        grid.add_column("Sheet", overflow="fold")
+        grid.add_column("Cells", justify="right")
+        grid.add_column("Range")
+        grid.add_column("")
+        for sheet in sheets[:limit]:
+            notes = []
+            if sheet["visibility"] != "visible":
+                notes.append(sheet["visibility"])
+            if sheet["is_chart"]:
+                notes.append("chart")
+            elif not sheet["used_range"]:
+                notes.append("empty")
+            if "hidden_rows" in sheet:
+                notes.append("has hidden rows")
+            if "hidden_columns" in sheet:
+                notes.append("has hidden columns")
+            grid.add_row(
+                str(sheet["position"]),
+                self._text(_one_line(sheet["name"]), "bold"),
+                f"{sheet['cells_with_content']:,}",
+                sheet["used_range"] or "",
+                self._text(", ".join(notes), "yellow"),
+            )
+        self._console.print(grid)
+        if limit and len(sheets) > limit:
+            self._print(
+                f"  … {len(sheets) - limit:,} more. Use --list-sheets to see all.",
+                style="dim",
+            )
+        self._print()
+
+    def _show_warnings(self, warnings: list[dict]) -> None:
+        if not warnings:
+            return
+        self._title("Please review", style="bold yellow")
+        for warning in warnings:
+            self._print_item("!", "yellow", self._text(_one_line(warning["message"])))
+            details = []
+            if "cells" in warning:
+                shown = ", ".join(warning["examples"]["shown"][:3])
+                details.append(f"{_count(warning['cells'], 'cell')}, such as {shown}")
+            if "sheets" in warning:
+                sheets = warning["sheets"]
+                count = len(sheets["shown"]) + sheets["left_out"]
+                first = _one_line(sheets["shown"][0])
+                details.append(
+                    f"in {first}" if count == 1 else f"in {_count(count, 'sheet')}"
+                )
+            if details:
+                self._print(f"      {' '.join(details)}", style="dim")
+        self._print()
+
+    def _show_cells(self, cells: Sequence[dict], left_out: int = 0) -> None:
+        """Place the cells as in Excel: a long text uses the empty cells next to it."""
+        rows: dict[int, dict[int, dict]] = {}
+        for cell in cells:
+            column, row, _, _ = range_boundaries(cell["cell"])
+            rows.setdefault(row, {})[column] = cell
+        columns = sorted({column for row in rows.values() for column in row})
+        texts = {
+            (number, column): self._format_cell(cell)
+            for number, row in rows.items()
+            for column, cell in row.items()
+        }
+
+        widths = {}
+        for index, column in enumerate(columns):
+            after = columns[index + 1] if index + 1 < len(columns) else None
+            sizes = [
+                cell_len(texts[number, column])
+                for number, row in rows.items()
+                if column in row
+                and not (row[column]["type"] == CellType.TEXT and after not in row)
+            ]
+            letters = len(get_column_letter(column))
+            widest = max(sizes, default=0)
+            widths[column] = max(min(widest, _MAX_CELL_WIDTH), _MIN_CELL_WIDTH, letters)
+        side = max(len(str(number)) for number in rows) + 2
+        shown, used = [], side
+        for column in columns:
+            if shown and used + widths[column] + 2 > self._console.width - 1:
+                break
+            shown.append(column)
+            used += widths[column] + 2
+
+        header = Text(" " * side)
+        for column in shown:
+            name = set_cell_size(get_column_letter(column), widths[column])
+            header.append(f"  {name}", style="bold cyan")
+        header.rstrip()
+        self._print_line(header)
+        previous = None
+        for number, row in rows.items():
+            if previous is not None and number > previous + 1:
+                self._print()
+            previous = number
+            self._print_line(self._place(number, row, shown, widths, side, texts))
+        more = len(columns) - len(shown) + left_out
+        if more:
+            self._print(
+                f"  … {_count(more, 'more column')} on the right. "
+                "Make the window wider or use --range.",
+                style="dim",
+            )
+        self._print()
+
+    def _place(self, number, row, shown, widths, side, texts) -> Text:
+        """Return a row as a line with the width of the terminal."""
+        line = Text(f"{number:>{side}}", style="dim")
+        index = 0
+        while index < len(shown):
+            column = shown[index]
+            cell = row.get(column)
+            width = widths[column]
+            index += 1
+            if cell is None:
+                line.append(" " * (width + 2))
+                continue
+            text = texts[number, column]
+            is_text = cell["type"] == CellType.TEXT
+            if is_text:
+                while index < len(shown) and shown[index] not in row:
+                    width += widths[shown[index]] + 2
+                    index += 1
+                if index == len(shown):
+                    width = max(width, self._console.width - 1 - line.cell_len - 2)
+            if cell_len(text) > width:
+                text = set_cell_size(text, width - 1) + self._symbols("…")[:1]
+            space = " " * (width - cell_len(text))
+            style = "bold" if cell.get("bold") else ""
+            if cell.get("hidden"):
+                style += " dim italic"
+            line.append("  ")
+            line.append(text + space if is_text else space + text, style=style.strip())
+        line.rstrip()
+        return line
+
+    def _format_cell(self, cell: dict) -> str:
+        if cell["type"] == CellType.NOT_CALCULATED:
+            return "(not calculated)"
+        text = self._format(cell["value"])
+        indent = "  " * cell.get("indent", 0)
+        return indent + text + ("…" if "characters_left_out" in cell else "")
+
+    # Common
+
+    def _format(self, value: CellValue) -> str:
+        """Return a value as a person writes it. Long decimals are rounded."""
+        if value is None:
+            return ""
+        if isinstance(value, bool):
+            return str(value).upper()
+        if isinstance(value, int):
+            # Without separators in short ones, which can be years.
+            return f"{value:,}" if abs(value) >= 10_000 else str(value)
+        if isinstance(value, float):
+            decimals = 2 if abs(value) >= 100 else 4
+            text = f"{value:,.{decimals}f}"
+            if float(text.replace(",", "")) != value:
+                self._shortened_numbers = True
+                if value and not float(text.replace(",", "")):
+                    return f"{value:.3g}"
+            return text.rstrip("0").rstrip(".") if decimals == 4 else text
+        if isinstance(value, datetime) and value.time() == time():
+            return str(value.date())
+        return _one_line(str(value))
+
+    def _note_numbers(self) -> None:
+        if self._shortened_numbers:
+            self._print(
+                "Some numbers are rounded here to be easy to read, not in the file.",
+                style="dim",
+            )
+            self._shortened_numbers = False
+
+    def _title(self, text: str, style: str = "bold") -> None:
+        self._print(text, style=style)
+
+    def _print(self, text: str = "", style: str = "") -> None:
+        self._console.print(self._text(text, style))
+
+    def _print_whole(self, text: str, style: str) -> None:
+        """Print without adding line breaks, so a path or a command can be copied."""
+        self._console.print(self._text(text, style), soft_wrap=True)
+
+    def _print_item(self, mark: str, style: str, line: Text) -> None:
+        """Print a paragraph with a mark on its left."""
+        grid = Grid.grid(padding=(0, 1))
+        grid.add_row(self._text(f"  {mark}", style), line)
+        self._console.print(grid)
+
+    def _print_line(self, line: Text) -> None:
+        self._console.print(line, no_wrap=True, overflow="ellipsis", crop=True)
+
+    def _text(self, text: str, style: str = "") -> Text:
+        """Return text that is never read as styles, such as "[red]"."""
+        return Text(self._symbols(text), style=style)
+
+    def _symbols(self, text: str) -> str:
+        try:
+            text.encode(self._console.encoding)
+        except (UnicodeEncodeError, LookupError):
+            for symbol, plain in _SYMBOLS.items():
+                text = text.replace(symbol, plain)
+            return text.encode("ascii", "replace").decode()
+        return text
+
+
+def _one_line(text: str) -> str:
+    """Return a text without line breaks or characters that alter the terminal."""
+    text = " ".join(text.split())
+    return "".join(c if c.isprintable() else ascii(c)[1:-1] for c in text)
+
+
+def _is_number(value: CellValue) -> bool:
+    return isinstance(value, int | float) and not isinstance(value, bool)
+
+
+def _count(count: int, name: str) -> str:
+    return f"{count:,} {name}" + ("" if count == 1 else "s")

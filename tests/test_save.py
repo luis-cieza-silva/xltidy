@@ -276,7 +276,7 @@ def run_convert(tmp_path, xlsx_file):
     def _run(code=RECIPE, *options):
         recipe = tmp_path / "recipe.py"
         recipe.write_text(code)
-        command = ["convert", str(xlsx_file), "--recipe", str(recipe), *options]
+        command = ["convert", str(xlsx_file), "--recipe", str(recipe), "--ai", *options]
         return CliRunner().invoke(app, command)
 
     return _run
@@ -328,7 +328,9 @@ def test_check_says_that_it_does_not_save(tmp_path, xlsx_file):
     recipe = tmp_path / "recipe.py"
     recipe.write_text(RECIPE)
 
-    result = CliRunner().invoke(app, ["check", str(xlsx_file), "--recipe", str(recipe)])
+    result = CliRunner().invoke(
+        app, ["check", str(xlsx_file), "--recipe", str(recipe), "--ai"]
+    )
 
-    assert "Nothing was saved. To save the tables, use xltidy convert." in result.stdout
+    assert "Nothing was saved: use xltidy convert to save it." in result.stdout
     assert sorted(tmp_path.iterdir()) == sorted([recipe, xlsx_file])

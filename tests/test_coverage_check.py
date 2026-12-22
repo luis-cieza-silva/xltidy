@@ -70,7 +70,7 @@ def test_a_missing_row_fails():
     coverage = check(make_sheet(TABLE), used=USED[:3], discarded=DISCARDED)
 
     assert not coverage.report.passed
-    assert not coverage.report.checks
+    assert coverage.report.checks == {"No content was left out": "Failed"}
     assert examples(coverage.report.failures) == [
         "'Data', A3:B3: 2 cells, the first is 'Cusco'"
     ]
@@ -264,7 +264,9 @@ def test_check_fails_when_something_is_left_out(tmp_path, xlsx_file):
     path.write_text(RECIPE.replace('"text": Value(cell.text, cell), ', ""))
 
     results = [
-        CliRunner().invoke(app, [command, str(xlsx_file), "--recipe", str(path)])
+        CliRunner().invoke(
+            app, [command, str(xlsx_file), "--recipe", str(path), "--ai"]
+        )
         for command in ("check", "convert")
     ]
 

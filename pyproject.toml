@@ -6,6 +6,7 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "openpyxl>=3.1.5,<3.2",
+    "rich>=13.8",
     "typer",
     "xlrd>=2.0.2",
 ]
