@@ -67,6 +67,13 @@ def test_sums_are_found():
     ]
 
 
+def test_ten_times_the_number_is_a_sum_too():
+    warnings = find([[-999999.999] * 3, [-9999999.99] * 2])
+
+    assert [cells for _, cells in warnings] == [("A1", "B1", "C1"), ("A2", "B2")]
+    assert warnings[1][0].startswith("These numbers may be sums of -999999.999")
+
+
 def test_sums_of_short_numbers_are_too_common():
     assert len(find([[-99, -99, -198]])) == 1
 

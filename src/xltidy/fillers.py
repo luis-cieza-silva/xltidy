@@ -48,6 +48,9 @@ def find_fillers(book: Book) -> Fillers:
     counts = Counter(cell.value for _, cell in numbers if is_all_nines(cell.value))
     repeated = {value for value, count in counts.items() if count > 1}
     long = [v for v in repeated if len(_digits(v)) >= _MIN_DIGITS_FOR_SUMS]
+    # Ten times -999999.999 is -9999999.99, which is also made only of nines.
+    long = [v for v in long if not any(_is_sum(v, other) for other in long)]
+    repeated -= {v for v in repeated if any(_is_sum(v, other) for other in long)}
 
     fillers = Fillers()
     for sheet, cell in numbers:
