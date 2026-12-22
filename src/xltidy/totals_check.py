@@ -32,7 +32,7 @@ _LARGE_TOLERANCE = "The difference is accepted, but rounding cannot explain it."
 _FLOAT_ERROR = Decimal("1e-13")
 _MAX_EXAMPLES = 3
 _SMALL_RANGE = 10_000
-# A smaller difference is not worth a percentage.
+# A smaller difference still warns, but it does not make the figures doubtful.
 _MIN_SHARE = 0.001
 
 Position = tuple[int, int]
@@ -150,7 +150,7 @@ def _compare(total: Total, cell: Cell, parts: _Parts, report: Report) -> bool:
                 _LARGE_TOLERANCE,
                 f"{detail}. Rounding explains up to {_format(best.rounding)}",
                 weight=weight,
-                is_doubtful=True,
+                is_doubtful=weight >= _MIN_SHARE,
             )
         return True
 

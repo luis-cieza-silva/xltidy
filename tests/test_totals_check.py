@@ -93,6 +93,13 @@ def test_a_tolerance_that_hides_an_error_warns():
     assert report.checks[CHECK_NAME].endswith("1 totals, 1 with differences to review")
 
 
+def test_a_tiny_difference_warns_without_doubts():
+    report = check_column(1_000_005, 1_000_001, 2_000_001, tolerance=100)
+
+    assert "The difference is -5. " in report.render()
+    assert not report.has_doubts
+
+
 def test_the_largest_differences_go_first():
     # Of 5 in a million, of 90 in 100, of 5 in 100 and of 5 in 1,000.
     rows = [[1_000_005, 1_000_001], [100, 10], [100, 95], *[[1006, 1001]] * 9]
