@@ -7,6 +7,7 @@ from functools import cache
 
 from xltidy.book import Book, Range, Visibility
 from xltidy.coverage_check import Coverage, check_coverage
+from xltidy.fillers import check_fillers
 from xltidy.origin_check import check_origins
 from xltidy.report import Report, quote
 from xltidy.result import FILE_ORIGIN, InvalidResultError, Result, Table, Value
@@ -25,12 +26,19 @@ class Checked:
     origins: Report
     coverage: Coverage
     totals: Report
+    fillers: Report
 
     @property
     def report(self) -> Report:
         """What all the checks found together."""
         report = Report()
-        for part in (self.names, self.origins, self.coverage.report, self.totals):
+        for part in (
+            self.names,
+            self.fillers,
+            self.origins,
+            self.coverage.report,
+            self.totals,
+        ):
             report.add(part)
         return report
 
@@ -44,6 +52,7 @@ class Checked:
             )
         lines += [
             self.names.render(),
+            self.fillers.render(),
             "",
             "Comparing the values with the cells they cite:",
             f"  Values: {self.result.count_values():,}",
@@ -75,6 +84,7 @@ def run_checks(book: Book, result: Result) -> Checked:
         check_origins(book, result),
         check_coverage(book, result),
         check_totals(book, result),
+        check_fillers(book, result),
     )
 
 

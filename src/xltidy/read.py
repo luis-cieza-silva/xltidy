@@ -4,6 +4,7 @@ from pathlib import Path
 
 from xltidy.book import Book, BookWarning, EncryptedError, ReadError
 from xltidy.detect import FileType, detect_file_type, extension_disagrees
+from xltidy.fillers import filler_warnings
 from xltidy.xls import read_xls
 from xltidy.xlsx import read_xlsx
 
@@ -40,4 +41,5 @@ def read_book(path: Path) -> Book:
     if is_misnamed:
         message = f"The extension is {path.suffix}, but the content is {file_type}."
         book.warnings.insert(0, BookWarning(message))
+    book.warnings += filler_warnings(book)
     return book
