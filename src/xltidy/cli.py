@@ -7,6 +7,7 @@ from typing import Annotated
 import typer
 
 from xltidy.book import ReadError
+from xltidy.coverage_check import check_coverage
 from xltidy.inspection import (
     DEFAULT_CELL_LIMIT,
     RequestError,
@@ -128,6 +129,10 @@ _Docker = Annotated[
         "Docker is not needed.",
     ),
 ]
+_PASSED = (
+    "Result: every value is in the cells it cites, and no content was left out.\n"
+    "Not checked: totals."
+)
 _USAGE = "--recipe <recipe.py> [OPTIONS]"
 
 
@@ -144,8 +149,9 @@ def check(file: _File, recipe: _Recipe, docker: _Docker = False) -> None:
     A recipe is a Python file that says how to turn an Excel file into tables.
     You can write it or ask an AI agent for it. The README has an example.
 
-    This command runs the recipe and compares every value of the tables with
-    the cell it came from. At the end it says if they match, or which do not.
+    This command runs the recipe, compares every value of the tables with the
+    cell it came from, and looks for content of the file that the recipe left
+    out. At the end it says if everything is right, or what is not.
 
     To save the tables, use xltidy convert.
     """
@@ -153,7 +159,7 @@ def check(file: _File, recipe: _Recipe, docker: _Docker = False) -> None:
     if not report.passed:
         typer.echo("Result: failed. Do not use these tables.")
         raise typer.Exit(code=1)
-    typer.echo("Result: every value is in the cells it cites.")
+    typer.echo(_PASSED)
     typer.echo("Nothing was saved. To save the tables, use xltidy convert.")
 
 
@@ -198,7 +204,7 @@ def convert(
     A recipe is a Python file that says how to turn an Excel file into tables.
     You can write it or ask an AI agent for it. The README has an example.
 
-    This command does the same as xltidy check and, if every value matches,
+    This command does the same as xltidy check and, if nothing fails,
     saves report_tidy.xlsx next to report.xlsx. The original does not change.
     """
     try:
@@ -209,8 +215,7 @@ def convert(
         if not report.passed:
             typer.echo("Result: failed. Nothing was saved.")
             raise typer.Exit(code=1)
-        typer.echo("Result: every value is in the cells it cites.")
-        typer.echo("Not checked: content that the recipe left out, and totals.")
+        typer.echo(_PASSED)
         saved = save(
             file,
             result,
@@ -244,7 +249,6 @@ def _run_and_compare(file: Path, recipe: Path, docker: bool) -> tuple[Result, Re
     for table in result.tables:
         columns = ", ".join(quote(column) for column in table.columns)
         typer.echo(f"  Table {quote(table.name)}: {len(table.rows):,} rows ({columns})")
-    typer.echo(f"  Discarded: {len(result.discarded)} ranges")
     typer.echo(f"  Totals declared: {len(result.totals)}")
 
     count = sum(len(table.rows) * len(table.columns) for table in result.tables)
@@ -252,4 +256,12 @@ def _run_and_compare(file: Path, recipe: Path, docker: bool) -> tuple[Result, Re
     report = check_origins(book, result)
     if details := report.render():
         typer.echo(details)
+
+    typer.echo("\nLooking for content that the recipe left out:")
+    coverage = check_coverage(book, result)
+    for details in (coverage.render(), coverage.report.render()):
+        if details:
+            typer.echo(details)
+    typer.echo()
+    report.add(coverage.report)
     return result, report

@@ -6,9 +6,10 @@ on:
     paths-ignore:
       - "**.md"
 
-# A new push to the same pull request cancels the run in progress.
+# A new push to the same pull request cancels the run in progress. Drafts have their
+# own group, because their runs are skipped and must not cancel a real one.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref }}-${{ github.event.pull_request.draft }}
   cancel-in-progress: true
 
 permissions:

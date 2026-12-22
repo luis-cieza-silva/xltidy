@@ -72,6 +72,7 @@ def transform(book):
     return Result(
         tables=[Table("population", rows)],
         discarded=[
+            Discard(sheet.name, f"A{header.row}", "header"),
             Discard(sheet.name, f"A{total.row}:C{total.row}", "total"),
             Discard(sheet.name, f"A{source.row}", "source"),
         ],
@@ -105,9 +106,15 @@ Then, with both `convert` and `check`, xltidy reads the file again, outside the 
 - **Rejected:** figures that are not in the file, such as sums, rounded numbers, filled gaps, or `n.d.` as zero.
 - **Warned:** numbers and dates that can be read in two ways, codes that lose zeros, and numbers that Excel shows in another unit.
 
-If any value fails, nothing is saved and the exit code is not zero.
+It also looks for content that the recipe left out. Every cell with content must be in a table or discarded with a reason:
 
-**Known limits:** a value can cite the right cell under the wrong label, such as the figure of another region, and xltidy does not detect it. It does not tell you yet if the recipe left rows out, or if the totals add up.
+- **Left out:** if a row, a note or a whole sheet is missing, it fails and lists the ranges, such as `'Table 1', A12:F14`.
+- **Discarded:** it shows how many cells were discarded for each reason, and warns if they have numbers, unless they are declared as totals. Read the reasons: xltidy does not judge if they are right.
+- **Hidden:** hidden sheets, rows and columns are not required. It says how many cells they have, and warns if the tables use them.
+
+If anything fails, nothing is saved and the exit code is not zero.
+
+**Known limits:** a value can cite the right cell under the wrong label, such as the figure of another region, and xltidy does not detect it. It does not tell you yet if the totals add up.
 
 ### Saved files
 
@@ -154,10 +161,14 @@ La receta se ejecuta en tu computadora sin aislamiento, así que puede hacer lo 
 
 Si el archivo o la receta vienen de alguien que no conoces, agrega `--docker`. Así se ejecuta en un contenedor sin red y sin acceso a tus carpetas. La primera vez construye una imagen de Docker y tarda más.
 
-Después, tanto con `convert` como con `check`, xltidy vuelve a leer el archivo por su cuenta y compara cada valor con las celdas que cita. Rechaza cifras que no están en el archivo, como sumas, redondeos o un `n.d.` convertido en cero, y avisa cuando algo es ambiguo. Si un valor falla, no se guarda nada.
+Después, tanto con `convert` como con `check`, xltidy vuelve a leer el archivo por su cuenta y compara cada valor con las celdas que cita. Rechaza cifras que no están en el archivo, como sumas, redondeos o un `n.d.` convertido en cero, y avisa cuando algo es ambiguo.
+
+También busca contenido que la receta dejó fuera. Cada celda con contenido debe estar en una tabla o descartada con un motivo. Si falta una fila, una nota o una hoja, falla y dice qué rangos son. Muestra cuántas celdas se descartaron por cada motivo y avisa si tienen números, salvo que estén declarados como totales. Lee los motivos: xltidy no juzga si son correctos. El contenido oculto no es obligatorio, pero dice cuántas celdas son.
+
+Si algo falla, no se guarda nada.
 
 El `.xlsx` tiene una hoja por tabla y, al final, la hoja "Generated with xltidy", que dice de dónde salieron las tablas, qué se comprobó, los avisos y lo descartado. Para quitarla, usa `--no-summary`. Con `--format csv` se guarda un CSV por tabla, sin resumen. Si el archivo ya existe, xltidy se detiene, salvo que uses `--overwrite`. Si una tabla no cabe en Excel, tampoco la recorta: se detiene y sugiere CSV.
 
-**Límites conocidos:** xltidy no detecta un valor correcto puesto bajo la etiqueta equivocada, como la cifra de otra región. Todavía no avisa si la receta dejó filas fuera ni comprueba los totales.
+**Límites conocidos:** xltidy no detecta un valor correcto puesto bajo la etiqueta equivocada, como la cifra de otra región. Todavía no comprueba los totales.
 
 > **Aviso de seguridad:** las recetas son código escrito por un modelo de IA que leyó tu archivo. Por defecto se ejecutan sin aislamiento; `--docker` reduce el riesgo, pero no lo elimina. Revisa una receta antes de confiar en ella.

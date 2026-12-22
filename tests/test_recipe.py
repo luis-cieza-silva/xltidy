@@ -7,6 +7,7 @@ import pytest
 import xlsxwriter
 
 from xltidy.book import Book, Cell, CellType, Range, Sheet, Visibility
+from xltidy.coverage_check import check_coverage
 from xltidy.detect import FileType
 from xltidy.origin_check import check_origins
 from xltidy.read import read_book
@@ -59,6 +60,7 @@ def test_the_recipe_in_the_readme_works(tmp_path):
     ]
     assert Result.from_json(result.to_json()) == result
     report = check_origins(read_book(path), result)
+    report.add(check_coverage(read_book(path), result).report)
     assert report.passed and not report.warnings
 
 
