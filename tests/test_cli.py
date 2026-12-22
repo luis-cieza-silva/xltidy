@@ -1,4 +1,5 @@
 import json
+import re
 import shlex
 
 import pytest
@@ -9,6 +10,13 @@ from xltidy.cli import app
 from .test_program import RECIPE
 
 runner = CliRunner()
+
+
+def read_help(*command):
+    """Return the help without colors, which are always on in GitHub Actions."""
+    result = runner.invoke(app, [*command, "--help"])
+    assert result.exit_code == 0
+    return re.sub(r"\x1b\[[0-9;]*m", "", result.output)
 
 
 def test_help_describes_the_program():
@@ -26,10 +34,10 @@ def test_help_lists_inspect():
 
 @pytest.mark.parametrize("command", ["check", "convert"])
 def test_help_explains_what_a_recipe_is(command):
-    result = runner.invoke(app, [command, "--help"])
+    text = read_help(command)
 
-    assert "A recipe is a Python file" in result.output
-    assert f"xltidy {command} report.xlsx --recipe recipe.py" in result.output
+    assert "A recipe is a Python file" in text
+    assert f"xltidy {command} report.xlsx --recipe recipe.py" in text
 
 
 @pytest.mark.parametrize("command", [None, "inspect", "check", "convert"])
@@ -38,9 +46,9 @@ def test_the_examples_in_the_help_are_valid(monkeypatch, tmp_path, xlsx_file, co
     # Without Docker, that example fails later, not because of how it is written.
     monkeypatch.setenv("PATH", "")
     (tmp_path / "recipe.py").write_text(RECIPE)
-    result = runner.invoke(app, [command, "--help"] if command else ["--help"])
+    text = read_help(command) if command else read_help()
     title = "Examples:" if command else "How to use it:"
-    lines = result.output.partition(title)[2].splitlines()
+    lines = text.partition(title)[2].splitlines()
     examples = [line[line.index("xltidy ") :] for line in lines if "xltidy " in line]
 
     assert len(examples) >= 2
