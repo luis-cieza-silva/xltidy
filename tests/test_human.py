@@ -8,7 +8,8 @@ import xlsxwriter
 from rich.console import Console
 from typer.testing import CliRunner
 
-from xltidy.book import Book, CellType, Visibility
+from xltidy._shared import HIDDEN_WARNING
+from xltidy.book import Book, BookWarning, CellType, Visibility
 from xltidy.checks import run_checks
 from xltidy.cli import app
 from xltidy.detect import FileType
@@ -120,6 +121,20 @@ def test_hidden_content_has_its_own_section():
         "! Data: column B, 3 cells. Similar to the visible table next to it.\n" in text
     )
     assert "! Secret: the whole sheet, 1 cell.\n" in text
+
+
+def test_hidden_content_is_mentioned_with_too_many_sheets():
+    book = make_book(
+        *(make_sheet([["a"], ["b"]], f"S{n}", hidden_rows={2}) for n in range(900))
+    )
+    book.warnings = [BookWarning(HIDDEN_WARNING, "S1", ("A2",))]
+    summary, sheets = summarize(book), list_sheets(book)
+    assert "omitted" in summary
+
+    text = draw(lambda screen: screen.show_summary(summary, sheets, "report.xlsx"))
+
+    assert "Hidden in Excel" not in text
+    assert HIDDEN_WARNING in text
 
 
 def test_the_summary_shows_each_sheet_in_one_line():
