@@ -18,6 +18,7 @@ from rich.text import Text
 from xltidy._shared import HIDDEN_WARNING
 from xltidy.book import CellType, CellValue
 from xltidy.checks import Checked
+from xltidy.fillers import is_all_nines
 from xltidy.hidden import HiddenBlock
 from xltidy.report import Finding
 from xltidy.result import Table
@@ -415,6 +416,9 @@ class Screen:
             # Without separators in short ones, which can be years.
             return f"{value:,}" if abs(value) >= 10_000 else str(value)
         if isinstance(value, float):
+            if is_all_nines(value):
+                # Rounded to -1,000,000.00 it would look like a normal figure.
+                return f"{value:,}"
             decimals = 2 if abs(value) >= 100 else 4
             text = f"{value:,.{decimals}f}"
             if float(text.replace(",", "")) != value:

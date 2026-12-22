@@ -144,7 +144,9 @@ Then, with both `convert` and `check`, xltidy reads the file again, outside the 
 
 - **Accepted:** text to number or date, joined line breaks and cells, part of a text (`2026A` into `2026` and `A`), and the number format of the cell.
 - **Rejected:** figures that are not in the file, such as sums, rounded numbers, filled gaps, or `n.d.` as zero.
-- **Warned:** numbers and dates that can be read in two ways, codes that lose zeros, and numbers that Excel shows in another unit.
+- **Warned:** numbers and dates that can be read in two ways, codes that lose zeros, numbers that Excel shows in another unit, and numbers that may stand for missing data.
+
+Some files have a number such as `-999999.999` where a figure is missing. `inspect` and `check` warn about negative numbers made only of nines, from `-99`, that appear more than once in the file, and about their sums. A sum of one of them with real figures, or one written as text, is not detected.
 
 It also looks for content that the recipe left out. Every cell with content must be in a table or discarded with a reason:
 
@@ -215,6 +217,8 @@ La receta se ejecuta en tu computadora sin aislamiento, así que puede hacer lo 
 Si el archivo o la receta vienen de alguien que no conoces, agrega `--docker`. Así se ejecuta en un contenedor sin red y sin acceso a tus carpetas. La primera vez construye una imagen de Docker y tarda más.
 
 Después, tanto con `convert` como con `check`, xltidy vuelve a leer el archivo por su cuenta y compara cada valor con las celdas que cita. Rechaza cifras que no están en el archivo, como sumas, redondeos o un `n.d.` convertido en cero, y avisa cuando algo es ambiguo.
+
+Algunos archivos ponen un número como `-999999.999` donde falta una cifra. `inspect` y `check` avisan de los números negativos hechos solo de nueves, desde `-99`, que aparecen más de una vez en el archivo, y de sus sumas. No detectan una suma que los mezcla con cifras reales, ni los que están escritos como texto.
 
 También busca contenido que la receta dejó fuera. Cada celda con contenido debe estar en una tabla o descartada con un motivo. Si falta una fila, una nota o una hoja, falla y dice qué rangos son. Muestra cuántas celdas se descartaron por cada motivo y avisa si tienen números, salvo que estén declarados como totales. Lee los motivos: xltidy no juzga si son correctos.
 
