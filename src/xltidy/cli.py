@@ -24,17 +24,37 @@ from xltidy.save import Format, SaveError, find_targets, refuse_existing, save
 
 app = typer.Typer(no_args_is_help=True)
 
+# An empty metavar hides "<bool>", which looks as if the option needed a value.
+_FLAG = ""
+_File = Annotated[
+    Path,
+    typer.Argument(exists=True, dir_okay=False, help="The Excel file: .xlsx or .xls."),
+]
 
-@app.callback()
+
+@app.callback(
+    epilog="""How to use it:
+
+  1. See what the file has:   xltidy inspect report.xlsx
+  2. Write a recipe, or ask an AI agent for it.
+  3. Test the recipe:         xltidy check report.xlsx --recipe recipe.py
+  4. Save the tables:         xltidy convert report.xlsx --recipe recipe.py
+
+To see the options of a command: xltidy check --help"""
+)
 def main() -> None:
     """Turn hard-to-read Excel files into tidy tables."""
 
 
-@app.command()
+@app.command(
+    epilog="""Examples:
+
+  xltidy inspect report.xlsx
+  xltidy inspect report.xlsx --list-sheets
+  xltidy inspect report.xlsx --sheet "Table 1" --range A1:F40"""
+)
 def inspect(
-    file: Annotated[
-        Path, typer.Argument(exists=True, dir_okay=False, help="Excel file to read.")
-    ],
+    file: _File,
     sheet: Annotated[
         str | None,
         typer.Option(
@@ -57,11 +77,13 @@ def inspect(
     only_sheets: Annotated[
         bool,
         typer.Option(
-            "--list-sheets", help="Show only how many sheets it has and which."
+            "--list-sheets",
+            metavar=_FLAG,
+            help="Show only how many sheets it has and which.",
         ),
     ] = False,
     as_json: Annotated[
-        bool, typer.Option("--json", help="Print JSON instead of text.")
+        bool, typer.Option("--json", metavar=_FLAG, help="Print JSON instead of text.")
     ] = False,
 ) -> None:
     """Show what an Excel file contains.
@@ -87,21 +109,46 @@ def inspect(
     typer.echo(json.dumps(result, ensure_ascii=False) if as_json else render(result))
 
 
-_File = Annotated[
-    Path, typer.Argument(exists=True, dir_okay=False, help="Excel file to read.")
-]
 _Recipe = Annotated[
     Path,
-    typer.Option(exists=True, dir_okay=False, help="Recipe to run on the file."),
+    typer.Option(
+        exists=True,
+        dir_okay=False,
+        metavar="<recipe.py>",
+        help="The Python file that says how to turn the Excel file into tables.",
+    ),
 ]
 _Docker = Annotated[
-    bool, typer.Option("--docker", help="Run the recipe isolated, in Docker.")
+    bool,
+    typer.Option(
+        "--docker",
+        metavar=_FLAG,
+        help="Run the recipe isolated from your computer. Use it if you do not trust "
+        "the recipe or the Excel file. It needs Docker running; without this option, "
+        "Docker is not needed.",
+    ),
 ]
+_USAGE = "--recipe <recipe.py> [OPTIONS]"
 
 
-@app.command()
+@app.command(
+    options_metavar=_USAGE,
+    epilog="""Examples:
+
+  xltidy check report.xlsx --recipe recipe.py
+  xltidy check report.xlsx --recipe recipe.py --docker""",
+)
 def check(file: _File, recipe: _Recipe, docker: _Docker = False) -> None:
-    """Run a recipe and compare its values with the file, without saving anything."""
+    """Test a recipe on an Excel file, without saving anything.
+
+    A recipe is a Python file that says how to turn an Excel file into tables.
+    You can write it or ask an AI agent for it. The README has an example.
+
+    This command runs the recipe and compares every value of the tables with
+    the cell it came from. At the end it says if they match, or which do not.
+
+    To save the tables, use xltidy convert.
+    """
     _, report = _run_and_compare(file, recipe, docker)
     if not report.passed:
         typer.echo("Result: failed. Do not use these tables.")
@@ -110,29 +157,49 @@ def check(file: _File, recipe: _Recipe, docker: _Docker = False) -> None:
     typer.echo("Nothing was saved. To save the tables, use xltidy convert.")
 
 
-@app.command()
+@app.command(
+    options_metavar=_USAGE,
+    epilog="""Examples:
+
+  xltidy convert report.xlsx --recipe recipe.py
+  xltidy convert report.xlsx --recipe recipe.py --format csv
+  xltidy convert report.xlsx --recipe recipe.py --overwrite --no-summary""",
+)
 def convert(
     file: _File,
     recipe: _Recipe,
     docker: _Docker = False,
     output_format: Annotated[
         Format,
-        typer.Option("--format", help="Type of file. CSV makes one file per table."),
+        typer.Option(
+            "--format",
+            help="Type of file to save. With csv, there is one file per table.",
+        ),
     ] = Format.XLSX,
-    summary: Annotated[
+    no_summary: Annotated[
         bool,
         typer.Option(
-            "--summary/--no-summary",
-            help="Add a last sheet that says where the tables come from. Only in xlsx.",
+            "--no-summary",
+            metavar=_FLAG,
+            help="Leave out the last sheet, which says where the tables come from.",
         ),
-    ] = True,
+    ] = False,
     overwrite: Annotated[
-        bool, typer.Option("--overwrite", help="Replace the files if they exist.")
+        bool,
+        typer.Option(
+            "--overwrite",
+            metavar=_FLAG,
+            help="Replace the saved file if it exists. Without it, xltidy stops.",
+        ),
     ] = False,
 ) -> None:
-    """Run a recipe, compare its values with the file and save the tables.
+    """Turn an Excel file into tables with a recipe, and save them.
 
-    They are saved next to the original file, and only if every value is right.
+    A recipe is a Python file that says how to turn an Excel file into tables.
+    You can write it or ask an AI agent for it. The README has an example.
+
+    This command does the same as xltidy check and, if every value matches,
+    saves report_tidy.xlsx next to report.xlsx. The original does not change.
     """
     try:
         if output_format is Format.XLSX and not overwrite:
@@ -149,7 +216,7 @@ def convert(
             result,
             report,
             format=output_format,
-            with_summary=summary,
+            with_summary=not no_summary,
             overwrite=overwrite,
         )
     except SaveError as error:
