@@ -61,7 +61,8 @@ def test_a_wrong_total_fails_and_shows_the_figures():
     assert not report.passed
     assert report.checks == {CHECK_NAME: "Failed"}
     assert examples(report.failures) == [
-        "'Data!A3' has 1,015.5, and its 2 parts add up to 1,005.5. The difference is 10"
+        "'Data!A3' has 1,015.5, and its 2 parts add up to 1,005.5. "
+        "The difference is 10, 1.0% of the figure"
     ]
 
 
@@ -86,7 +87,25 @@ def test_a_tolerance_that_hides_an_error_warns():
 
     assert report.passed
     assert "rounding cannot explain it" in report.render()
-    assert "The difference is 5, and rounding explains up to 1.5" in report.render()
+    assert "The difference is 5, 20.0% of the figure." in report.render()
+    assert "Rounding explains up to 1.5" in report.render()
+    assert report.has_doubts
+    assert report.checks[CHECK_NAME].endswith("1 totals, 1 with differences to review")
+
+
+def test_the_largest_differences_go_first():
+    # Of 5 in a million, of 90 in 100, of 5 in 100 and of 5 in 1,000.
+    rows = [[1_000_005, 1_000_001], [100, 10], [100, 95], *[[1006, 1001]] * 9]
+    totals = [Total(f"Data!A{n}", f"Data!B{n}", 100) for n in range(1, len(rows) + 1)]
+
+    report = check(make_sheet(rows), *totals)
+
+    [finding] = report.warnings.values()
+    assert finding.count == 12
+    assert [text.split("'")[1] for text in finding.examples] == [
+        *("Data!A2", "Data!A3", "Data!A4", "Data!A5", "Data!A6")
+    ]
+    assert "90.0% of the figure" in finding.examples[0]
 
 
 def test_a_large_tolerance_that_is_not_needed_says_nothing():
@@ -104,7 +123,10 @@ def test_parts_without_a_number(missing):
     # It may be right: nobody knows how much is missing.
     assert report.passed
     assert "cannot be verified" in report.render()
-    assert "The difference is 5. Without a number: " in report.render()
+    assert (
+        "The difference is 5, 25.0% of the figure. Without a number: "
+        in report.render()
+    )
     assert report.checks == {CHECK_NAME: "Not checked: 0 of 1 totals"}
 
 

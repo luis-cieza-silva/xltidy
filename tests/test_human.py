@@ -10,7 +10,7 @@ from typer.testing import CliRunner
 
 from xltidy._shared import HIDDEN_WARNING
 from xltidy.book import Book, BookWarning, CellType, Visibility
-from xltidy.checks import run_checks
+from xltidy.checks import DOUBTS, run_checks
 from xltidy.cli import app
 from xltidy.detect import FileType
 from xltidy.human import Screen
@@ -19,6 +19,17 @@ from xltidy.recipe import Discard, Result, Table, Total, Value
 
 from .test_coverage_check import make_sheet
 from .test_program import RECIPE
+
+DOUBTFUL_RECIPE = """
+from xltidy.recipe import Discard, Result, Table
+
+
+def transform(book):
+    [sheet] = book.sheets
+    figures = [{"figure": sheet.value(2, "A")}]
+    return Result([Table("t", figures)], [Discard(sheet.name, "A1", "header"),
+                                          Discard(sheet.name, "A3", "repeated")])
+"""
 
 
 def draw(show, width=100, encoding="utf-8", **options):
@@ -274,6 +285,25 @@ def test_the_commands_are_for_people_by_default(files):
     saved = file.replace("report", "report_tidy")
     assert f"✓ Saved: {saved}\n" in run("convert", file, "--recipe", recipe)
     assert "✓" not in run("check", file, "--recipe", recipe, "--ai")
+
+
+def test_the_end_says_if_some_figures_may_be_wrong(files):
+    file, recipe = files
+    with xlsxwriter.Workbook(file) as workbook:
+        workbook.add_worksheet().write_column("A1", ["Region", -999, -999])
+    with open(recipe, "w") as code:
+        code.write(DOUBTFUL_RECIPE)
+
+    def run(*arguments):
+        result = CliRunner().invoke(app, [*arguments, file, "--recipe", recipe])
+        assert result.exit_code == 0, result.output
+        return result.stdout
+
+    assert f"! {DOUBTS} Nothing was saved" in " ".join(run("check").split())
+    saved = run("convert")
+    assert f"! {DOUBTS}\n" in saved
+    assert "✓ Saved" in saved
+    assert f"Result: passed. {DOUBTS}\n" in run("check", "--ai")
 
 
 def test_a_failure_is_clear(files):

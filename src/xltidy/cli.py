@@ -7,7 +7,7 @@ from typing import Annotated
 import typer
 
 from xltidy.book import ReadError
-from xltidy.checks import Checked, run_checks
+from xltidy.checks import DOUBTS, Checked, run_checks
 from xltidy.human import Screen
 from xltidy.inspection import (
     DEFAULT_CELL_LIMIT,
@@ -178,8 +178,9 @@ def check(
     if not checked.report.passed:
         _end(False, "Failed. Do not use these tables.", for_ai)
         raise typer.Exit(code=1)
-    message = "Everything is right. Nothing was saved: use xltidy convert to save it."
-    _end(True, message, for_ai)
+    result = DOUBTS if checked.report.has_doubts else "Everything is right."
+    message = f"{result} Nothing was saved: use xltidy convert to save it."
+    _end(True, message, for_ai, has_doubts=checked.report.has_doubts)
 
 
 @app.command(
@@ -247,6 +248,8 @@ def convert(
     except SaveError as error:
         typer.echo(f"Error: {error}\nNothing was saved.", err=True)
         raise typer.Exit(code=1) from error
+    if checked.report.has_doubts:
+        _end(True, DOUBTS, for_ai, has_doubts=True)
     for path in saved:
         _end(True, f"Saved: {path}", for_ai)
 
@@ -274,8 +277,8 @@ def _show(checked: Checked, for_ai: bool) -> None:
         Screen().show_checked(checked)
 
 
-def _end(passed: bool, message: str, for_ai: bool) -> None:
+def _end(passed: bool, message: str, for_ai: bool, *, has_doubts: bool = False) -> None:
     if for_ai:
         typer.echo(message)
     else:
-        Screen().show_end(passed, message)
+        Screen().show_end(passed, message, has_doubts=has_doubts)

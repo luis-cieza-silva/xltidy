@@ -32,6 +32,7 @@ _MAX_SHEETS = 40
 _MAX_REASONS = 8
 _MAX_HIDDEN = 8
 _WARNING_EXAMPLES = 1
+_DOUBTFUL_EXAMPLES = 3
 _MAX_CELL_WIDTH = 24
 _MIN_CELL_WIDTH = 3
 # Not every terminal can show these.
@@ -80,8 +81,10 @@ class Screen:
         self._print()
         self._note_numbers()
 
-    def show_end(self, passed: bool, message: str) -> None:
+    def show_end(self, passed: bool, message: str, *, has_doubts: bool = False) -> None:
         mark, style = ("✓", "bold green") if passed else ("✗", "bold red")
+        if passed and has_doubts:
+            mark, style = "!", "bold yellow"
         self._print_whole(f"{mark} {message}", style=style)
 
     def _show_table(self, table: Table) -> None:
@@ -171,7 +174,8 @@ class Screen:
             if finding.count > 1:
                 line.append(f" ({finding.count:,} times)", style="dim")
             self._print_item(mark, style, line)
-            examples = finding.examples[:limit]
+            shown = _DOUBTFUL_EXAMPLES if finding.is_doubtful else limit
+            examples = finding.examples[:shown]
             for example in examples:
                 # It is already in one line and without control characters.
                 self._console.print(Padding(self._text(example, "dim"), (0, 0, 0, 6)))
