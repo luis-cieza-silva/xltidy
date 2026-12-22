@@ -1,9 +1,12 @@
 import json
+import shlex
 
 import pytest
 from typer.testing import CliRunner
 
 from xltidy.cli import app
+
+from .test_program import RECIPE
 
 runner = CliRunner()
 
@@ -19,6 +22,32 @@ def test_help_lists_inspect():
     result = runner.invoke(app, ["--help"])
 
     assert "inspect" in result.output
+
+
+@pytest.mark.parametrize("command", ["check", "convert"])
+def test_help_explains_what_a_recipe_is(command):
+    result = runner.invoke(app, [command, "--help"])
+
+    assert "A recipe is a Python file" in result.output
+    assert f"xltidy {command} report.xlsx --recipe recipe.py" in result.output
+
+
+@pytest.mark.parametrize("command", [None, "inspect", "check", "convert"])
+def test_the_examples_in_the_help_are_valid(monkeypatch, tmp_path, xlsx_file, command):
+    monkeypatch.chdir(tmp_path)
+    # Without Docker, that example fails later, not because of how it is written.
+    monkeypatch.setenv("PATH", "")
+    (tmp_path / "recipe.py").write_text(RECIPE)
+    result = runner.invoke(app, [command, "--help"] if command else ["--help"])
+    title = "Examples:" if command else "How to use it:"
+    lines = result.output.partition(title)[2].splitlines()
+    examples = [line[line.index("xltidy ") :] for line in lines if "xltidy " in line]
+
+    assert len(examples) >= 2
+    for example in examples:
+        outcome = runner.invoke(app, shlex.split(example)[1:])
+        # 2 is the exit code for a command that is not understood.
+        assert outcome.exit_code != 2, (example, outcome.output)
 
 
 def test_inspect_prints_a_summary(xlsx_file):
