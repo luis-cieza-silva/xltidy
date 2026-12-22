@@ -1,0 +1,317 @@
+"""What a recipe returns. Everything is checked when it is created.
+
+The result travels as JSON from the container where the recipe runs. That JSON was
+written by untrusted code, so reading it applies the same checks.
+"""
+
+import json
+import math
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
+from datetime import date, datetime, time, timedelta
+from typing import Any, Protocol
+
+from xltidy.book import CellValue, Range
+
+# Excel does not allow ":" in the name of a sheet, so these cannot be confused with
+# the origin of a cell.
+SHEET_ORIGIN = "sheet:"
+FILE_ORIGIN = "file:"
+
+
+class InvalidResultError(Exception):
+    """The recipe returned something that breaks the contract."""
+
+
+class HasOrigin(Protocol):
+    @property
+    def origin(self) -> str: ...
+
+
+Origin = str | HasOrigin
+
+
+@dataclass(frozen=True, slots=True, init=False)
+class Value:
+    """A value of a table and where it came from.
+
+    Each origin is a cell, a text such as "Table 1!C7", or the `name_origin` of a sheet
+    or a book. An empty value also has an origin: the empty cell.
+    """
+
+    value: CellValue
+    origins: tuple[str, ...]
+
+    def __init__(self, value: CellValue, origins: Origin | Iterable[Origin]):
+        if not isinstance(value, CellValue):
+            raise InvalidResultError(f"{value!r} is not a type that a table can have.")
+        if isinstance(value, float) and not math.isfinite(value):
+            raise InvalidResultError(f"{value!r} is not a number that can be saved.")
+        cleaned = _clean_origins(origins)
+        if not cleaned:
+            raise InvalidResultError(f"The value {value!r} has no origin.")
+        object.__setattr__(self, "value", value)
+        object.__setattr__(self, "origins", cleaned)
+
+
+@dataclass(frozen=True, slots=True)
+class Table:
+    """A table with a name. Each row maps the name of a column to a `Value`."""
+
+    name: str
+    rows: list[Mapping[str, Value]]
+
+    def __post_init__(self):
+        _require_text(self.name, "The name of a table")
+        if not self.rows:
+            raise InvalidResultError(f"Table {self.name!r} has no rows.")
+        columns = self.columns
+        if not columns:
+            raise InvalidResultError(f"Table {self.name!r} has no columns.")
+        for column in columns:
+            _require_text(column, f"The name of a column in table {self.name!r}")
+
+        seen: dict[tuple, int] = {}
+        for number, row in enumerate(self.rows, start=1):
+            if row.keys() != self.rows[0].keys():
+                different = ", ".join(sorted(map(repr, row.keys() ^ set(columns))))
+                raise InvalidResultError(
+                    f"Row {number} of table {self.name!r} does not have the same "
+                    f"columns as the first one: {different}."
+                )
+            for column in columns:
+                if not isinstance(row[column], Value):
+                    raise InvalidResultError(
+                        f"Row {number} of table {self.name!r} has {row[column]!r} in "
+                        f"{column!r}. Use Value(value, origin)."
+                    )
+            # The type matters: 1 and True are equal in Python.
+            content = tuple((type(row[c].value), row[c].value) for c in columns)
+            if content in seen:
+                raise InvalidResultError(
+                    f"Rows {seen[content]} and {number} of table {self.name!r} are "
+                    "the same. A column that tells them apart may be missing."
+                )
+            seen[content] = number
+
+    @property
+    def columns(self) -> list[str]:
+        return list(self.rows[0])
+
+
+@dataclass(frozen=True, slots=True)
+class Discard:
+    """Content that is not in any table, and why."""
+
+    sheet: str
+    cells: str
+    reason: str
+
+    def __post_init__(self):
+        _require_text(self.sheet, "The sheet of a discard")
+        _require_text(self.reason, f"The reason to discard {self.sheet}!{self.cells}")
+        _check_range(self.cells)
+
+
+@dataclass(frozen=True, slots=True, init=False)
+class Total:
+    """A total of the file and the cells that add up to it.
+
+    The parts can be ranges, such as "Table 1!B2:B9". The tolerance is the largest
+    difference that rounding can explain.
+    """
+
+    total: str
+    parts: tuple[str, ...]
+    tolerance: float = 0
+
+    def __init__(
+        self,
+        total: Origin,
+        parts: Origin | Iterable[Origin],
+        tolerance: float = 0,
+    ):
+        totals = _clean_origins(total, cells_only=True)
+        if len(totals) != 1 or ":" in totals[0].rpartition("!")[2]:
+            raise InvalidResultError("A total must be one cell.")
+        cleaned = _clean_origins(parts, cells_only=True, allow_ranges=True)
+        if not cleaned:
+            raise InvalidResultError(f"The total {totals[0]} has no parts.")
+        is_number = isinstance(tolerance, int | float) and not isinstance(
+            tolerance, bool
+        )
+        if not is_number or not math.isfinite(tolerance) or tolerance < 0:
+            raise InvalidResultError(
+                f"The tolerance of {totals[0]} must be a number, zero or more."
+            )
+        object.__setattr__(self, "total", totals[0])
+        object.__setattr__(self, "parts", cleaned)
+        object.__setattr__(self, "tolerance", tolerance)
+
+
+@dataclass(frozen=True, slots=True)
+class Result:
+    tables: list[Table]
+    discarded: list[Discard] = field(default_factory=list)
+    totals: list[Total] = field(default_factory=list)
+
+    def __post_init__(self):
+        for items, kind in (
+            (self.tables, Table),
+            (self.discarded, Discard),
+            (self.totals, Total),
+        ):
+            for item in items:
+                if not isinstance(item, kind):
+                    raise InvalidResultError(f"{item!r} is not a {kind.__name__}.")
+        if not self.tables:
+            raise InvalidResultError("The result has no tables.")
+        names = set()
+        for table in self.tables:
+            # Excel and some file systems do not tell capital letters apart.
+            if table.name.casefold() in names:
+                raise InvalidResultError(f"Two tables have the name {table.name!r}.")
+            names.add(table.name.casefold())
+
+    def to_json(self) -> str:
+        return json.dumps(
+            {
+                "tables": [
+                    {
+                        "name": table.name,
+                        "columns": table.columns,
+                        "rows": [
+                            [
+                                [_encode(row[c].value), list(row[c].origins)]
+                                for c in table.columns
+                            ]
+                            for row in table.rows
+                        ],
+                    }
+                    for table in self.tables
+                ],
+                "discarded": [[d.sheet, d.cells, d.reason] for d in self.discarded],
+                "totals": [[t.total, list(t.parts), t.tolerance] for t in self.totals],
+            },
+            ensure_ascii=False,
+            allow_nan=False,
+        )
+
+    @classmethod
+    def from_json(cls, text: str) -> "Result":
+        """Read a result, applying every check. The text is not trusted."""
+        try:
+            data = json.loads(text)
+            return cls(
+                tables=[_decode_table(table) for table in data["tables"]],
+                discarded=[
+                    Discard(sheet, cells, reason)
+                    for sheet, cells, reason in data["discarded"]
+                ],
+                totals=[
+                    Total(total, _require_list(parts), tolerance)
+                    for total, parts, tolerance in data["totals"]
+                ],
+            )
+        except InvalidResultError:
+            raise
+        except (
+            ValueError,
+            TypeError,
+            KeyError,
+            AttributeError,
+            OverflowError,
+            RecursionError,
+        ) as error:
+            raise InvalidResultError(f"The result cannot be read: {error}") from error
+
+
+def _decode_table(data: dict) -> Table:
+    columns = _require_list(data["columns"])
+    if len(set(columns)) != len(columns):
+        raise InvalidResultError(f"Table {data['name']!r} repeats a column.")
+    return Table(
+        data["name"],
+        [
+            {
+                column: Value(_decode(value), _require_list(origins))
+                for column, (value, origins) in zip(columns, row, strict=True)
+            }
+            for row in _require_list(data["rows"])
+        ],
+    )
+
+
+def _encode(value: CellValue) -> Any:
+    # A datetime is also a date, so it goes first.
+    if isinstance(value, datetime):
+        return {"datetime": value.isoformat()}
+    if isinstance(value, date):
+        return {"date": value.isoformat()}
+    if isinstance(value, time):
+        return {"time": value.isoformat()}
+    if isinstance(value, timedelta):
+        return {"duration": [value.days, value.seconds, value.microseconds]}
+    return value
+
+
+def _decode(value: Any) -> CellValue:
+    if not isinstance(value, dict):
+        return value
+    [(kind, content)] = value.items()
+    if kind == "duration":
+        days, seconds, microseconds = content
+        return timedelta(days, seconds, microseconds)
+    readers = {"datetime": datetime, "date": date, "time": time}
+    return readers[kind].fromisoformat(content)
+
+
+def _clean_origins(
+    origins: Origin | Iterable[Origin],
+    *,
+    cells_only: bool = False,
+    allow_ranges: bool = False,
+) -> tuple[str, ...]:
+    if isinstance(origins, str) or hasattr(origins, "origin"):
+        origins = [origins]
+    if not isinstance(origins, Iterable):
+        raise InvalidResultError(f"{origins!r} is not an origin such as Table 1!C7.")
+    cleaned = []
+    for origin in origins:
+        text = getattr(origin, "origin", origin)
+        if not isinstance(text, str):
+            raise InvalidResultError(f"{text!r} is not an origin such as Table 1!C7.")
+        for prefix in (SHEET_ORIGIN, FILE_ORIGIN):
+            if text.startswith(prefix):
+                if cells_only or text == prefix:
+                    raise InvalidResultError(f"{text!r} is not a cell.")
+                break
+        else:
+            sheet, _, cells = text.rpartition("!")
+            if not sheet:
+                raise InvalidResultError(
+                    f"{text!r} is not an origin such as Table 1!C7."
+                )
+            _check_range(cells)
+            if ":" in cells and not allow_ranges:
+                raise InvalidResultError(f"{text!r} must be one cell, not a range.")
+        cleaned.append(text)
+    return tuple(cleaned)
+
+
+def _check_range(text: str) -> None:
+    try:
+        Range.parse(text)
+    except (ValueError, TypeError) as error:
+        raise InvalidResultError(str(error)) from error
+
+
+def _require_text(text: Any, what: str) -> None:
+    if not isinstance(text, str) or not text.strip():
+        raise InvalidResultError(f"{what} cannot be empty.")
+
+
+def _require_list(items: Any) -> list:
+    if not isinstance(items, list):
+        raise InvalidResultError(f"{items!r} is not a list.")
+    return items
