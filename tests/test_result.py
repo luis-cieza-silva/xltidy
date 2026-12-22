@@ -18,7 +18,7 @@ def test_json_keeps_types_dates_and_origins():
         *(timedelta(hours=30, microseconds=7), timedelta(days=-1)),
     ]
     result = Result(
-        tables=[make_table(*values), make_table(1, name="other")],
+        tables=[make_table(*values), Table("b", make_table(1).rows, "oculto")],
         discarded=[Discard("Table 1", "A40:B42", "source")],
         totals=[Total("Data!B9", ["Data!B2:B8", "Data!C1"], tolerance=0.5)],
     )

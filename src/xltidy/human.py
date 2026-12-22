@@ -15,8 +15,10 @@ from rich.padding import Padding
 from rich.table import Table as Grid
 from rich.text import Text
 
+from xltidy._shared import HIDDEN_WARNING
 from xltidy.book import CellType, CellValue
 from xltidy.checks import Checked
+from xltidy.hidden import HiddenBlock
 from xltidy.report import Finding
 from xltidy.result import Table
 
@@ -27,6 +29,7 @@ _MIN_PREVIEW_WIDTH = 10
 _MAX_TABLES = 5
 _MAX_SHEETS = 40
 _MAX_REASONS = 8
+_MAX_HIDDEN = 8
 _WARNING_EXAMPLES = 1
 _MAX_CELL_WIDTH = 24
 _MIN_CELL_WIDTH = 3
@@ -182,7 +185,7 @@ class Screen:
         """Show every sheet, and the first rows of the first one with content."""
         self._show_file(summary)
         self._show_sheets(sheets["sheets"])
-        self._show_warnings(summary["warnings"])
+        self._show_review(summary)
         for sheet in summary["sheets"]:
             if sample := sheet.get("sample"):
                 self._title(f"First rows of {_one_line(sheet['name'])}")
@@ -203,7 +206,7 @@ class Screen:
         """Show the cells of one sheet, placed as in Excel."""
         self._show_file(data)
         self._show_sheets(data["sheets"])
-        self._show_warnings(data["warnings"])
+        self._show_review(data)
         where = f" {data['range']}" if data["range"] else ""
         self._title(f"Cells{where}")
         if data["cells"]:
@@ -256,6 +259,35 @@ class Screen:
                 f"  … {len(sheets) - limit:,} more. Use --list-sheets to see all.",
                 style="dim",
             )
+        self._print()
+
+    def _show_review(self, data: dict) -> None:
+        self._show_hidden(data["sheets"])
+        warnings = data["warnings"]
+        # The section of the hidden content says more. With too many sheets there is
+        # none, and then the warning is the only thing that mentions it.
+        if any("hidden_content" in sheet for sheet in data["sheets"]):
+            warnings = [w for w in warnings if w["message"] != HIDDEN_WARNING]
+        self._show_warnings(warnings)
+
+    def _show_hidden(self, sheets: list[dict]) -> None:
+        lines, more = [], 0
+        for sheet in sheets:
+            hidden = sheet.get("hidden_content", {"shown": [], "left_out": 0})
+            more += hidden["left_out"]
+            for block in hidden["shown"]:
+                lines.append((_one_line(sheet["name"]), HiddenBlock(**block)))
+        if not lines:
+            return
+        self._title("Hidden in Excel", style="bold yellow")
+        for name, block in lines[:_MAX_HIDDEN]:
+            line = self._text(name, "bold")
+            line.append(f": {block.where}, {_count(block.cells, 'cell')}.")
+            if block.looks_like_table:
+                line.append(" Similar to the visible table next to it.")
+            self._print_item("!", "yellow", line)
+        if more := more + max(0, len(lines) - _MAX_HIDDEN):
+            self._print(f"  … {_count(more, 'more block')}", style="dim")
         self._print()
 
     def _show_warnings(self, warnings: list[dict]) -> None:

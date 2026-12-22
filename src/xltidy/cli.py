@@ -18,6 +18,7 @@ from xltidy.inspection import (
     summarize,
 )
 from xltidy.read import read_book
+from xltidy.result import InvalidResultError
 from xltidy.runner import RunError, run_recipe
 from xltidy.save import Format, SaveError, find_targets, refuse_existing, save
 
@@ -260,7 +261,7 @@ def _run(file: Path, recipe: Path, docker: bool) -> Checked:
             notify=lambda message: typer.echo(message, err=True),
         )
         return run_checks(read_book(file), result)
-    except (ReadError, RunError) as error:
+    except (ReadError, RunError, InvalidResultError) as error:
         typer.echo(f"Error: {error}", err=True)
         raise typer.Exit(code=1) from error
 
