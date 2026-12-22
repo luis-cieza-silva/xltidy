@@ -6,7 +6,7 @@ import openpyxl
 import pytest
 import xlsxwriter
 
-from xltidy.book import CellType, ReadError, Visibility
+from xltidy.book import CellType, Range, ReadError, Visibility
 from xltidy.xlsx import read_xlsx
 
 
@@ -183,7 +183,7 @@ def test_used_range_ignores_cells_with_only_formatting(write):
         sheet.write("D7", 1)
         sheet.write_blank("Z90", None, workbook.add_format({"bold": True}))
 
-    assert write(build).sheets[0].used_range == "B3:D7"
+    assert write(build).sheets[0].used_range == Range(3, 2, 7, 4)
 
 
 def test_a_wrong_size_saved_in_the_file_does_not_hide_cells(tmp_path):
@@ -198,7 +198,7 @@ def test_a_wrong_size_saved_in_the_file_does_not_hide_cells(tmp_path):
         lambda xml: re.sub('<dimension ref=".*?"/>', '<dimension ref="A1"/>', xml),
     )
 
-    assert read_xlsx(path).sheets[0].used_range == "A1:C5"
+    assert read_xlsx(path).sheets[0].used_range == Range(1, 1, 5, 3)
 
 
 def test_content_under_merged_cells_is_not_lost(write):
