@@ -147,6 +147,19 @@ def test_check_warns_only_if_it_is_in_a_table(tmp_path, is_used):
     assert any("color of its background" in m for m in report.warnings) is is_used
 
 
+def test_only_spaces_are_not_marked(tmp_path):
+    path = tmp_path / "report.xlsx"
+    with xlsxwriter.Workbook(path) as workbook:
+        white = workbook.add_format({"font_color": "white"})
+        workbook.add_worksheet().write_row(0, 0, ["  ", "x"], white)
+    book = read_xlsx(path)
+
+    cells = show_cells(book, None, None)["cells"]
+
+    assert book.warnings[0].cells == ("B1",)
+    assert ["invisible" in cell for cell in cells] == [False, True]
+
+
 def test_hidden_cells_do_not_repeat_the_warning(tmp_path):
     path = tmp_path / "report.xlsx"
     with xlsxwriter.Workbook(path) as workbook:
