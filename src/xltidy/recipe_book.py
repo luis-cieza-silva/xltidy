@@ -11,6 +11,7 @@ from typing import Literal
 
 from openpyxl.utils import column_index_from_string
 
+from xltidy._shared import is_invisible
 from xltidy.book import Book, Cell, CellType, CellValue, Range, Sheet, Visibility
 from xltidy.result import FILE_ORIGIN, SHEET_ORIGIN, Value
 
@@ -73,8 +74,8 @@ class RecipeCell:
 
     @property
     def is_invisible(self) -> bool:
-        """Whether its text has the color of its background, such as white on white."""
-        return self.source.is_invisible
+        """Whether it looks empty in Excel, for its color or its number format."""
+        return is_invisible(self.source)
 
     @property
     def origin(self) -> str:
