@@ -64,7 +64,7 @@ class Cell:
     # How Excel shows the value. It can hide zeros on the left or divide by 1000.
     number_format: str = "General"
     # The text has the color of its background, such as white on white.
-    is_invisible: bool = False
+    has_background_color: bool = False
 
     @property
     def coordinate(self) -> str:

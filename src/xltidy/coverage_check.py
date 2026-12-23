@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from itertools import groupby
 
 from xltidy._conversions import is_blank
+from xltidy._shared import is_invisible
 from xltidy.book import Book, Cell, CellType, Range, Sheet, Visibility
 from xltidy.hidden import find_hidden
 from xltidy.report import Report, quote
@@ -32,8 +33,8 @@ _NUMBERS = "The recipe discards numbers. Check the reason."
 _HIDDEN_USED = "The tables have content that Excel hides. A column marks its rows."
 
 _INVISIBLE_USED = (
-    "The tables have content with the color of its background, so Excel may not show "
-    "it. Check that it is not a leftover."
+    "The tables have content that Excel may not show, because of its color or its "
+    "number format. Check that it is not a leftover."
 )
 
 _NUMBER_AS_TEXT = re.compile(r"[(−-]?\s*\d[\d.,'\s]*%?\)?")
@@ -171,7 +172,7 @@ def _check_sheet(
     if shown := used & hidden:
         report.warn(_HIDDEN_USED, f"{quote(sheet.name)}: {_count_cells(len(shown))}")
 
-    invisible = {p for p in used - hidden if sheet.cells[p].is_invisible}
+    invisible = {p for p in used - hidden if is_invisible(sheet.cells[p])}
     tell(report.warn, _INVISIBLE_USED, invisible)
 
     return SheetCoverage(

@@ -54,7 +54,7 @@ def write(tmp_path, cases) -> list[Book]:
 def test_text_with_the_color_of_its_background(tmp_path):
     for book in write(tmp_path, CASES):
         cells = book.sheets[0].cells.values()
-        assert [c.is_invisible for c in cells] == [same for *_, same in CASES]
+        assert [c.has_background_color for c in cells] == [same for *_, same in CASES]
         [warning] = book.warnings
         assert "color of its background" in warning.message
         assert warning.cells == ("A2", "A3", "A5", "A6", "A8")
@@ -70,7 +70,7 @@ def color_book(tmp_path, *cells) -> list[bool]:
             cell.fill = fill
     workbook.save(tmp_path / "colors.xlsx")
     sheet = read_xlsx(tmp_path / "colors.xlsx").sheets[0]
-    return [cell.is_invisible for cell in sheet.cells.values()]
+    return [cell.has_background_color for cell in sheet.cells.values()]
 
 
 def solid(**color):
@@ -129,7 +129,7 @@ def test_it_is_marked_for_agents_people_and_recipes(tmp_path):
 
     assert "A1 0 [invisible" in render(data)
     text = draw(lambda screen: screen.show_sheet(data))
-    assert "the color of their background, shown in gray: 1." in text
+    assert "look empty in Excel, shown in gray: 1." in text
     cells = RecipeBook(book).sheets[0].cells
     assert [cell.is_invisible for cell in cells] == [True, False]
 
@@ -144,7 +144,7 @@ def test_check_warns_only_if_it_is_in_a_table(tmp_path, is_used):
     report = run_checks(book, result).report
 
     assert report.passed
-    assert any("color of its background" in m for m in report.warnings) is is_used
+    assert any("Excel may not show, because" in m for m in report.warnings) is is_used
 
 
 def test_only_spaces_are_not_marked(tmp_path):

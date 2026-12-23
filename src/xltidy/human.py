@@ -223,7 +223,7 @@ class Screen:
                 "invisible" in cell and "hidden" not in cell for cell in data["cells"]
             )
             if invisible:
-                text = "Cells here with the color of their background, shown in gray"
+                text = "Cells here that look empty in Excel, shown in gray"
                 self._print(f"{text}: {invisible:,}.", style="yellow")
         else:
             self._print("  There are none.\n")

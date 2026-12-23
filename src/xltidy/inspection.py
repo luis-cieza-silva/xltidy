@@ -13,6 +13,7 @@ from datetime import date, datetime, time, timedelta
 from openpyxl.utils import get_column_letter, range_boundaries
 
 from xltidy._conversions import is_blank
+from xltidy._shared import is_invisible
 from xltidy.book import Book, BookWarning, Cell, CellType, Range, Sheet
 from xltidy.hidden import HiddenBlock, find_hidden, join_consecutive
 
@@ -311,7 +312,7 @@ def _describe_cell(cell: Cell, max_text: int | None = None) -> dict:
         description["bold"] = True
     if cell.indent:
         description["indent"] = cell.indent
-    if cell.is_invisible and not is_blank(cell.value):
+    if is_invisible(cell):
         description["invisible"] = True
     if cell.number_format != "General":
         description["number_format"] = cell.number_format
