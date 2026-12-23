@@ -94,6 +94,15 @@ def test_sample_shortens_long_texts_and_says_so():
     assert f'A1 "{"x" * 130}"' in render(show_cells(book, None, None))
 
 
+def test_sample_skips_rows_with_only_spaces():
+    sheet = make_sheet()
+    last = max(row for row, _ in sheet.cells)
+    before = summarize(make_book(sheet))["sheets"][0]["sample"]
+    sheet.cells[last + 5, 1] = Cell(last + 5, 1, "  ", CellType.TEXT)
+
+    assert summarize(make_book(sheet))["sheets"][0]["sample"] == before
+
+
 def test_sample_skips_hidden_cells_and_detail_marks_them():
     sheet = make_sheet()
     sheet.hidden_rows = {2}
