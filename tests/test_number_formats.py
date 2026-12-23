@@ -153,10 +153,14 @@ def test_a_sheet_that_hides_its_zeros(tmp_path):
 
 
 def test_check_warns_if_it_is_in_a_table(tmp_path):
-    for book in write(tmp_path, [(5, ";;;"), (0, "0;-0;;@")]):
-        rows = [{"n": Value(5, "Data!A1")}, {"n": Value(0, "Data!A2")}]
+    for book in write(tmp_path, [(5, ";;;"), (0, "0;-0;;@"), (0.2, "#,###")]):
+        rows = [
+            {"n": Value(5, "Data!A1")},
+            {"n": Value(0, "Data!A2")},
+            {"n": Value(0.2, "Data!A3")},
+        ]
 
         report = run_checks(book, Result([Table("t", rows)])).report
 
         [finding] = [f for m, f in report.warnings.items() if "may not show" in m]
-        assert finding.examples == ["'Data', A1: 5"]
+        assert finding.examples == ["'Data', A1: 5", "'Data', A3: 0.2"]
