@@ -12,7 +12,7 @@ xltidy inspect report.xlsx
 
 Shows the sheets of an `.xlsx` or `.xls` file, the first and last rows of one of them placed as in Excel, and warnings about anything that could lead to wrong data, such as hidden rows, text with the color of its background, or numbers that Excel shows divided by 1,000.
 
-If a sheet has a print area, `inspect` takes those rows from it and says how much content is outside. The area is often the published table, and the rest, auxiliary calculations. It is only a hint: the recipe still has to use or discard everything. Recipes can read it with `sheet.print_areas`.
+If a sheet has a print area, `inspect` takes those rows from its columns and says how much content is outside. The area is often the published table, and the rest, auxiliary calculations or notes. It is only a hint: the recipe still has to use or discard everything. Recipes can read it with `sheet.print_areas`.
 
 To see only how many sheets it has, all the cells of a sheet, or some of them:
 
@@ -200,7 +200,7 @@ xltidy lee archivos `.xlsx` y `.xls`. Si el archivo es `.xlsm`, `.xlsb` u `.ods`
 
 Todos los comandos muestran por defecto una vista para personas, que acorta textos y redondea números largos. Un agente de IA debe agregar `--ai`, que muestra los valores exactos y todos los detalles en texto simple. `inspect` también tiene `--json`, para programas.
 
-Si una hoja tiene un área de impresión, `inspect` toma de ahí esas filas y dice cuánto contenido queda fuera. Esa área suele ser la tabla publicada, y el resto, cálculos auxiliares. Es solo una pista: la receta igual debe usar o descartar todo. Las recetas pueden leerla con `sheet.print_areas`.
+Si una hoja tiene un área de impresión, `inspect` toma esas filas de sus columnas y dice cuánto contenido queda fuera. Esa área suele ser la tabla publicada, y el resto, cálculos auxiliares o notas. Es solo una pista: la receta igual debe usar o descartar todo. Las recetas pueden leerla con `sheet.print_areas`.
 
 ### Recetas
 

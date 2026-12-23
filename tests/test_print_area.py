@@ -128,14 +128,26 @@ def test_inspect_shows_it_and_takes_the_sample_from_it():
     [described] = summary["sheets"]
 
     # Without the cell with only a space.
-    assert described["print_area"] == {"ranges": ["A1:B3"], "cells_outside": 22}
+    assert described["print_area"] == {
+        "ranges": ["A1:B3"],
+        "cells_outside": 22,
+        "first_outside": "D1",
+    }
     assert [cell["cell"] for cell in described["sample"]["cells"]] == [
         *("A1", "B1", "A2", "B2", "A3")
     ]
     text = render(summary)
-    assert "  Print area: A1:B3. With content outside: 22 cells" in text
+    assert "  Print area: A1:B3. With content outside: 22 cells, from D1" in text
     human = draw(lambda s: s.show_summary(summary, {"sheets": []}, "report.xlsx"))
-    assert "! Data: 22 cells outside of A1:B3." in human
+    assert "! Data: 22 cells outside of A1:B3, from D1." in human
+
+
+def test_the_notes_below_the_area_stay_in_the_sample():
+    sheet = make_sheet(ROWS, print_areas=[Range.parse("A1:B2")])
+
+    sample = summarize(make_book(sheet))["sheets"][0]["sample"]
+
+    assert [cell["cell"] for cell in sample["cells"]] == ["A1", "B1", "A2", "B2", "A3"]
 
 
 def test_an_area_without_content_does_not_leave_the_sample_empty():
@@ -143,7 +155,7 @@ def test_an_area_without_content_does_not_leave_the_sample_empty():
 
     sample = summarize(make_book(sheet))["sheets"][0]["sample"]
 
-    assert not sample["only_print_area"]
+    assert not sample["only_print_columns"]
     assert sample["cells"][0]["cell"] == "A1"
 
 

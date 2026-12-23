@@ -318,7 +318,10 @@ class Screen:
         for name, area in found[:_MAX_OUTSIDE]:
             line = self._text(_one_line(name), "bold")
             count = _count(area["cells_outside"], "cell")
-            line.append(f": {count} outside of {', '.join(area['ranges'])}.")
+            line.append(
+                f": {count} outside of {', '.join(area['ranges'])}, "
+                f"from {area['first_outside']}."
+            )
             self._print_item("!", "yellow", line)
         if (more := len(found) - _MAX_OUTSIDE) > 0:
             self._print(f"  … {_count(more, 'more sheet')}", style="dim")
