@@ -116,6 +116,14 @@ class RecipeSheet:
     def merged(self) -> list[Range]:
         return list(self._sheet.merged)
 
+    @property
+    def print_areas(self) -> list[Range]:
+        """What the file says to print, if it does. `(row, column) in area` works.
+
+        It is often the published table, with auxiliary calculations outside.
+        """
+        return list(self._sheet.print_areas)
+
     def row(self, number: int) -> list[RecipeCell]:
         """The cells with content in a row, from left to right."""
         return list(self._rows.get(number, ()))

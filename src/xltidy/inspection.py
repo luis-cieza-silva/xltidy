@@ -241,6 +241,16 @@ def _describe(sheet: Sheet, max_listed: int = _MAX_LISTED) -> dict:
         "used_range": str(sheet.used_range) if sheet.used_range else None,
         "cells_with_content": len(sheet.cells),
     }
+    if sheet.print_areas:
+        description["print_area"] = {
+            "ranges": [str(area) for area in sheet.print_areas],
+            # Without the hidden ones, which are described on their own.
+            "cells_outside": sum(
+                not sheet.is_printed(cell) and not sheet.is_hidden(cell)
+                for cell in sheet.cells.values()
+                if not is_blank(cell.value) or cell.type is CellType.NOT_CALCULATED
+            ),
+        }
     if sheet.merged:
         description["merged"] = _some(map(str, sheet.merged), max_listed)
     if sheet.hidden_rows:
@@ -263,18 +273,18 @@ def _sample(sheet: Sheet, head: int, tail: int) -> dict:
     """Return the first and last visible rows of a sheet.
 
     A row with only spaces looks empty, and would take the place of a note or a total.
+    So would the calculations outside of the print area, if there is one.
     """
     rows: dict[int, list[Cell]] = {}
-    for (row, _), cell in sorted(sheet.cells.items()):
-        if not sheet.is_hidden(cell):
-            rows.setdefault(row, []).append(cell)
-    rows = {
-        number: cells
-        for number, cells in rows.items()
-        if any(
-            not is_blank(c.value) or c.type is CellType.NOT_CALCULATED for c in cells
-        )
-    }
+    shown = [
+        cell for _, cell in sorted(sheet.cells.items()) if not sheet.is_hidden(cell)
+    ]
+    # The print area can be somewhere else, by mistake.
+    printed = [cell for cell in shown if sheet.is_printed(cell)]
+    is_partial = _has_content(printed) and len(printed) < len(shown)
+    for cell in printed if is_partial else shown:
+        rows.setdefault(cell.row, []).append(cell)
+    rows = {number: cells for number, cells in rows.items() if _has_content(cells)}
     if not rows:
         return {}
     numbers = list(rows)
@@ -292,11 +302,19 @@ def _sample(sheet: Sheet, head: int, tail: int) -> dict:
         "sample": {
             "rows_shown": len(numbers),
             "visible_rows": len(rows),
+            "only_print_area": is_partial,
             "cells": cells,
             # How many cells are left out of each row.
             "cells_left_out": skipped,
         }
     }
+
+
+def _has_content(cells: list[Cell]) -> bool:
+    return any(
+        not is_blank(cell.value) or cell.type is CellType.NOT_CALCULATED
+        for cell in cells
+    )
 
 
 def _describe_cell(cell: Cell, max_text: int | None = None) -> dict:
@@ -408,6 +426,10 @@ def _render_sheet(sheet: dict, formats: dict[str, str]) -> list[str]:
 
     count = sheet["cells_with_content"]
     lines = ["", f"{title}, {sheet['used_range']}, {_count_cells(count)} with content"]
+    if area := sheet.get("print_area"):
+        ranges = ", ".join(area["ranges"])
+        outside = _count_cells(area["cells_outside"])
+        lines.append(f"  Print area: {ranges}. With content outside: {outside}")
     for key, label in [
         ("merged", "Merged"),
         ("hidden_rows", "Hidden rows"),
@@ -423,9 +445,10 @@ def _render_sheet(sheet: dict, formats: dict[str, str]) -> list[str]:
             lines.append(f"  ... {hidden['left_out']:,} more hidden blocks")
     if sample := sheet.get("sample"):
         if sample["rows_shown"] < sample["visible_rows"]:
+            where = " in the print area" if sample["only_print_area"] else ""
             lines.append(
                 f"  Sample: {sample['rows_shown']} of {sample['visible_rows']} visible "
-                f"rows. Use --sheet {_quote(sheet['name'])} to see all."
+                f"rows{where}. Use --sheet {_quote(sheet['name'])} to see all."
             )
         lines += _render_rows(sample["cells"], formats, sample["cells_left_out"])
     return lines

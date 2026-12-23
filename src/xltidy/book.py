@@ -121,6 +121,15 @@ class Sheet:
     # shows their value there, even if the cell itself is in a hidden one.
     shown_by_merge: set[tuple[int, int]] = field(default_factory=set)
 
+    # What the file says to print, which is often the published table. Empty if the
+    # sheet does not say it, or says it in a way that is not understood.
+    print_areas: list[Range] = field(default_factory=list)
+
+    def is_printed(self, cell: Cell) -> bool:
+        """Tell whether the cell is in the print area, or there is none."""
+        position = (cell.row, cell.column)
+        return not self.print_areas or any(position in r for r in self.print_areas)
+
     def hides(self, row: int, column: int) -> bool:
         """Tell whether Excel hides that position, with its row or its column."""
         if row in self.hidden_rows or column in self.hidden_columns:
