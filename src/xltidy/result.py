@@ -160,8 +160,8 @@ class Correction:
     """Characters that an old conversion damaged, such as "¥" in "CA¥A", and the right
     ones.
 
-    It is only for damaged letters and symbols. It cannot change figures, codes or
-    whole words, so a recipe cannot use it to alter the data.
+    The damaged characters cannot have digits, spaces or the letters A to Z, so a
+    recipe cannot use it to change a figure or replace one name by another.
     """
 
     wrong: str
@@ -171,9 +171,13 @@ class Correction:
         _require_text(self.wrong, "The wrong characters of a correction")
         _require_text(self.right, "The right characters of a correction")
         name = f"The correction of {self.wrong!r} by {self.right!r}"
-        if any(c.isnumeric() for c in self.wrong + self.right):
+        # A damaged "ó" can be "Ã³", so only digits are refused there.
+        if any(c.isdecimal() for c in self.wrong) or any(
+            c.isnumeric() for c in self.right
+        ):
             raise InvalidResultError(f"{name} cannot have numbers.")
-        if any(c.isspace() or (c.isascii() and c.isalpha()) for c in self.wrong):
+        # A damaged "à" is "Ã" and a space that is not the usual one.
+        if any(c.isascii() and (c.isspace() or c.isalpha()) for c in self.wrong):
             raise InvalidResultError(
                 f"{name} must have only the damaged characters, without the letters "
                 "around them."

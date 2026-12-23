@@ -136,7 +136,7 @@ Value(fix.apply(cell.text), cell)
 Result(tables, discarded, totals, corrections=[fix])
 ```
 
-`check` then accepts only that change, and warns with the original and the corrected text. The summary sheet lists the corrections. They are only for damaged letters and symbols: they cannot have numbers or whole words, and do not change anything next to a number. Two corrections cannot have the same damaged characters, so a file where `?` stands for several letters is not supported yet.
+`check` then accepts only that change, and warns with the original and the corrected text. The summary sheet lists the corrections. The damaged characters cannot have digits, spaces or the letters A to Z, and nothing changes next to a number. Read the warning: xltidy cannot tell if a correction is right. Two corrections cannot have the same damaged characters, so a file where `?` stands for several letters is not supported yet.
 
 ### Run a recipe
 
@@ -256,7 +256,7 @@ Si algo falla, no se guarda nada. Si nada falla pero al final dice `Some figures
 
 El `.xlsx` tiene una hoja por tabla y, al final, la hoja "Generated with xltidy", que dice de dónde salieron las tablas, qué se comprobó, los avisos y lo descartado. Para quitarla, usa `--no-summary`. Con `--format csv` se guarda un CSV por tabla, sin resumen. Si el archivo ya existe, xltidy se detiene, salvo que uses `--overwrite`. Si una tabla no cabe en Excel, tampoco la recorta: se detiene y sugiere CSV.
 
-Algunos archivos tienen letras dañadas por una conversión antigua, como `CA¥A` en lugar de `CAÑA`. La receta puede declarar la corrección con `Correction("¥", "Ñ")`, como se ve en [Damaged characters](#damaged-characters). `check` acepta solo ese cambio y avisa con el texto original y el corregido. Las correcciones son solo para letras y símbolos dañados: no cambian cifras ni palabras completas. Todavía no sirven si un mismo símbolo, como `?`, reemplaza a varias letras distintas.
+Algunos archivos tienen letras dañadas por una conversión antigua, como `CA¥A` en lugar de `CAÑA`. La receta puede declarar la corrección con `Correction("¥", "Ñ")`, como se ve en [Damaged characters](#damaged-characters). `check` acepta solo ese cambio y avisa con el texto original y el corregido. Los caracteres dañados no pueden tener cifras, espacios ni letras de la A a la Z, y nada cambia junto a un número. Lee el aviso: xltidy no puede saber si una corrección es correcta. Todavía no sirven si un mismo símbolo, como `?`, reemplaza a varias letras distintas.
 
 **Límites conocidos:** xltidy no detecta un valor correcto puesto bajo la etiqueta equivocada, como la cifra de otra región, salvo que haga fallar un total. Los totales solo ayudan si la receta los declara.
 

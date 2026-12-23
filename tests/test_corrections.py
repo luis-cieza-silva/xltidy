@@ -24,6 +24,10 @@ def check(book, *values, corrections=(ENIE,)):
     [
         ("¥", "Ñ", "CA¥A Y PI¥A", "CAÑA Y PIÑA"),
         ("Ã±", "ñ", "caÃ±a", "caña"),
+        ("Ã³", "ó", "producciÃ³n", "producción"),
+        ("Ã¼", "ü", "agÃ¼ero", "agüero"),
+        ("Ã\u00a0", "à", "voilÃ\u00a0", "voilà"),
+        ("Ã\u00ad", "í", "paÃ\u00ads", "país"),
         ("?", "Ñ", "CA?A", "CAÑA"),
         # Next to a number it could change a figure or a code.
         (",", ".", "0,5% de agua, sal", "0,5% de agua. sal"),
@@ -44,6 +48,7 @@ def test_what_a_correction_changes(wrong, right, text, expected):
         (None, "Ñ", "cannot be empty"),
         ("1", "7", "cannot have numbers"),
         ("¥", "2", "cannot have numbers"),
+        ("³", "²", "cannot have numbers"),
         ("Lima", "Ica", "only the damaged characters"),
         ("A¥", "AÑ", "only the damaged characters"),
         ("¥ ¥", "ÑÑ", "only the damaged characters"),
