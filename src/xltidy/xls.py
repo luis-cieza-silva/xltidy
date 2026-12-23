@@ -216,6 +216,7 @@ def _read_layout(source: xlrd.sheet.Sheet, sheet: Sheet) -> list[BookWarning]:
             for row, info in source.rowinfo_map.items()
             if info.height is not None
         },
+        hides_zeros=not source.show_zero_values,
     )
 
 

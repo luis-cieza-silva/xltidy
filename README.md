@@ -122,7 +122,7 @@ The preview of macOS (Quick Look, the space bar in Finder) shows true and false 
 
 If only part of a merged range is hidden, Excel still shows its value, so it does not count as hidden.
 
-Text with the color of its background, such as white on white, does not count as hidden either, because a conditional format or a table style can make it visible. `inspect` warns about it and marks it, and `check` warns if a table uses it. They do the same with a value that its number format hides, such as `;;;`. A color that is only similar gives no warning. Zeros that Excel shows as empty cells have their own warning in `inspect`, because they may be missing data.
+Text with the color of its background, such as white on white, does not count as hidden either, because a conditional format or a table style can make it visible. `inspect` warns about it and marks it, and `check` warns if a table uses it. They do the same with a value that its number format hides, such as `;;;`, or rounds to nothing, such as 0.2 with `#,###`. A color that is only similar gives no warning. Zeros that Excel shows as empty cells, because of their format or an option of the sheet, have their own warning in `inspect`, because they may be missing data.
 
 ### Run a recipe
 
@@ -210,7 +210,7 @@ La receta elige los nombres de las tablas, que son las hojas del archivo guardad
 
 Los reportes suelen ocultar años anteriores de la misma tabla, pero también cálculos auxiliares y copias. xltidy no puede saber cuál es el caso, así que la receta debe decidir. `xltidy inspect` dice dónde está lo oculto, cuántas celdas tiene y si se parece a la tabla visible de al lado. Si continúa la tabla visible, la receta lo incluye con `book.with_hidden()`. Si no, lo descarta con un motivo. Si no hace ninguna de las dos cosas, la comprobación falla. Cuando una tabla tiene filas que usan celdas ocultas, xltidy agrega una columna con verdadero o falso para poder filtrarlas. Se llama `hidden_in_excel`, y la receta puede cambiarle el nombre: `Table(nombre, filas, hidden_column="oculto_en_excel")`. La vista previa de macOS (la barra espaciadora en Finder) muestra vacías las celdas de verdadero y falso, pero los valores están en el archivo: ábrelo en Excel para verlos.
 
-El texto del color de su fondo, como blanco sobre blanco, no cuenta como oculto, porque un formato condicional o un estilo de tabla puede hacerlo visible. `inspect` avisa y lo marca, y `check` avisa si una tabla lo usa. Hacen lo mismo con un valor que su formato de número oculta, como `;;;`. Si los colores solo se parecen, no hay aviso. Los ceros que Excel muestra como celdas vacías tienen su propio aviso en `inspect`, porque podrían ser datos que faltan.
+El texto del color de su fondo, como blanco sobre blanco, no cuenta como oculto, porque un formato condicional o un estilo de tabla puede hacerlo visible. `inspect` avisa y lo marca, y `check` avisa si una tabla lo usa. Hacen lo mismo con un valor que su formato de número oculta, como `;;;`, o que redondea hasta no mostrar nada, como 0.2 con `#,###`. Si los colores solo se parecen, no hay aviso. Los ceros que Excel muestra como celdas vacías, por su formato o por una opción de la hoja, tienen su propio aviso en `inspect`, porque podrían ser datos que faltan.
 
 Para ejecutar una receta y guardar las tablas:
 

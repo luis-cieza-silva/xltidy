@@ -182,6 +182,7 @@ def _stored_cells(source, layout: dict | None = None) -> Iterator[dict]:
         layout["rows"] = parser.row_dimensions
         layout["columns"] = parser.column_dimensions
         layout["format"] = getattr(parser, "sheet_format", None)
+        layout["views"] = getattr(parser, "views", None)
 
 
 def _read_cells(
@@ -286,6 +287,11 @@ def _read_layout(layout: dict, sheet: Sheet) -> list[BookWarning]:
         is_row_hidden=is_row_hidden,
         is_column_hidden=lambda column: any(column in g for g in hidden_groups),
         row_heights={n: float(row["ht"]) for n, row in rows.items() if "ht" in row},
+        # The file only says it when it is off.
+        hides_zeros=any(
+            view.showZeros is False
+            for view in (layout["views"].sheetView if layout["views"] else ())
+        ),
     )
 
 
