@@ -187,7 +187,7 @@ def scaled_numbers_warnings(sheet: Sheet) -> list[BookWarning]:
         BookWarning(
             f"Excel shows these numbers divided by {divisor:,}. The values here are "
             'not divided, so a unit such as "thousands" in the title does not apply '
-            "to them.",
+            "to them. Recipes should give these values, with their own unit.",
             sheet.name,
             tuple(coordinates),
         )

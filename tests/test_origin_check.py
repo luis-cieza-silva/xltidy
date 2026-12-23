@@ -283,9 +283,19 @@ def test_units_that_excel_shows_differently():
     assert saved.passed
     assert "Excel shows these numbers divided by 1,000" in saved.render()
     shown = check(book, (5, "Data!A1"), (7, "Data!A2"), zero)
-    assert shown.passed and not shown.warnings
+    assert shown.passed
+    [message] = shown.warnings
+    assert "divided by 1,000, as Excel shows them. Use the number that" in message
+    assert len(shown.warnings[message].examples) == 2
     mixed = check(book, (5000, "Data!A1"), (7, "Data!A2"))
     assert "mixes numbers" in mixed.render()
+
+
+def test_percentages_can_be_given_as_excel_shows_them():
+    book = make_book({"A1": 0.25}, {"A1": "0.0%"})
+
+    assert not check(book, (25, "Data!A1")).warnings
+    assert "multiplied by 100" in check(book, (0.25, "Data!A1")).render()
 
 
 def test_codes_that_lose_their_zeros():
