@@ -411,6 +411,9 @@ class Screen:
         if cell["type"] == CellType.NOT_CALCULATED:
             return "(not calculated)"
         text = self._format(cell["value"])
+        if cell["type"] == CellType.DATE:
+            # It comes as "2026-08-31T00:00:00". Write it as in the view of check.
+            text = text.removesuffix("T00:00:00").replace("T", " ")
         indent = "  " * cell.get("indent", 0)
         return indent + text + ("…" if "characters_left_out" in cell else "")
 

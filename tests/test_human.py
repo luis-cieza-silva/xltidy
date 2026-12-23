@@ -1,7 +1,7 @@
 """What people see. The complete output, for AI agents, is tested with each command."""
 
 import io
-from datetime import date
+from datetime import date, datetime
 
 import pytest
 import xlsxwriter
@@ -9,7 +9,7 @@ from rich.console import Console
 from typer.testing import CliRunner
 
 from xltidy._shared import HIDDEN_WARNING
-from xltidy.book import Book, BookWarning, CellType, Visibility
+from xltidy.book import Book, BookWarning, Cell, CellType, Visibility
 from xltidy.checks import DOUBTS, run_checks
 from xltidy.cli import app
 from xltidy.detect import FileType
@@ -90,6 +90,20 @@ def test_columns_that_do_not_fit_are_counted():
 
     assert all(len(line) <= 60 for line in lines)
     assert "… 15 more columns on the right." in "\n".join(lines)
+
+
+def test_dates_are_written_as_in_check():
+    values = [date(2026, 8, 31), datetime(2026, 8, 31), datetime(2026, 8, 31, 9, 30)]
+    sheet = make_sheet([[None], [None], [None], ["T00:00:00"]])
+    for row, value in enumerate(values, start=1):
+        sheet.cells[row, 1] = Cell(row, 1, value, CellType.DATE)
+
+    text = draw(lambda s: s.show_sheet(show_cells(make_book(sheet), None, None)))
+
+    lines = text.partition("\nCells ")[2].splitlines()[2:]
+    assert [line.split(maxsplit=1)[1] for line in lines[:4]] == [
+        *("2026-08-31", "2026-08-31", "2026-08-31 09:30:00", "T00:00:00")
+    ]
 
 
 def test_hidden_cells_are_mentioned():

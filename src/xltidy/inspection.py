@@ -259,11 +259,21 @@ def _describe(sheet: Sheet, max_listed: int = _MAX_LISTED) -> dict:
 
 
 def _sample(sheet: Sheet, head: int, tail: int) -> dict:
-    """Return the first and last visible rows of a sheet."""
+    """Return the first and last visible rows of a sheet.
+
+    A row with only spaces looks empty, and would take the place of a note or a total.
+    """
     rows: dict[int, list[Cell]] = {}
     for (row, _), cell in sorted(sheet.cells.items()):
         if not sheet.is_hidden(cell):
             rows.setdefault(row, []).append(cell)
+    rows = {
+        number: cells
+        for number, cells in rows.items()
+        if any(
+            not is_blank(c.value) or c.type is CellType.NOT_CALCULATED for c in cells
+        )
+    }
     if not rows:
         return {}
     numbers = list(rows)
