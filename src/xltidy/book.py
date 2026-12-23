@@ -121,8 +121,8 @@ class Sheet:
     # shows their value there, even if the cell itself is in a hidden one.
     shown_by_merge: set[tuple[int, int]] = field(default_factory=set)
 
-    # What the file says to print: the published table, or an old part of it. Empty if the
-    # sheet does not say it, or says it in a way that is not understood.
+    # What the file says to print: the published table, or an old part of it. Empty if
+    # the sheet does not say it, or says it in a way that is not understood.
     print_areas: list[Range] = field(default_factory=list)
 
     def is_printed(self, cell: Cell) -> bool:
