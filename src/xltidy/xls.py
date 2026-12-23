@@ -88,6 +88,7 @@ def _read(content: bytes, name: str) -> Book:
             book.warnings += _read_cells(workbook, source, sheet)
             book.warnings += scaled_numbers_warnings(sheet)
             book.warnings += _read_layout(source, sheet)
+            sheet.print_areas = _read_print_areas(workbook, source)
         elif not sheet.is_chart:
             message = "This sheet holds macros, and its content was not read."
             book.warnings.append(BookWarning(message, sheet_name))
@@ -216,3 +217,20 @@ def _read_layout(source: xlrd.sheet.Sheet, sheet: Sheet) -> list[BookWarning]:
             if info.height is not None
         },
     )
+
+
+def _read_print_areas(workbook: xlrd.Book, source: xlrd.sheet.Sheet) -> list[Range]:
+    name = workbook.name_and_scope_map.get(("print_area", source.number))
+    result = getattr(name, "result", None)
+    # A formula, or an area that was deleted, is not a list of ranges.
+    if result is None or result.kind != xlrd.formula.oREF or not result.value:
+        return []
+    areas = []
+    for area in result.value:
+        first_sheet, end_sheet, first_row, end_row, first_column, end_column = (
+            area.coords
+        )
+        if (first_sheet, end_sheet) != (source.number, source.number + 1):
+            return []
+        areas.append(Range(first_row + 1, first_column + 1, end_row, end_column))
+    return areas

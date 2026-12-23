@@ -10,7 +10,9 @@ A harness that helps an AI agent turn hard-to-read Excel files into tidy tables.
 xltidy inspect report.xlsx
 ```
 
-Shows the sheets of an `.xlsx` or `.xls` file, the first rows of one of them placed as in Excel, and warnings about anything that could lead to wrong data, such as hidden rows, text with the color of its background, or numbers that Excel shows divided by 1,000.
+Shows the sheets of an `.xlsx` or `.xls` file, the first and last rows of one of them placed as in Excel, and warnings about anything that could lead to wrong data, such as hidden rows, text with the color of its background, or numbers that Excel shows divided by 1,000.
+
+If a sheet has a print area, `inspect` takes those rows from its columns and says how much content is outside: auxiliary calculations, notes, or data, such as newer years, if nobody updated the area. If there is content right next to it, `inspect` says in which columns the table may continue. Use `--range` to see them, because only the first cells of each row are shown. The area is only a hint: the recipe still has to use or discard everything. Recipes can read it with `sheet.print_areas`.
 
 To see only how many sheets it has, all the cells of a sheet, or some of them:
 
@@ -192,11 +194,13 @@ xltidy inspect reporte.xlsx
 xltidy inspect reporte.xlsx --sheet "Cuadro 1" --range A1:F40
 ```
 
-El primer comando resume un `.xlsx` o `.xls`: las hojas, las primeras filas de una de ellas y avisos sobre lo que podría llevar a datos incorrectos, como filas ocultas, texto del color de su fondo o cifras que Excel muestra divididas entre mil. El segundo muestra las celdas de una hoja o un rango. La hoja se elige por nombre o por posición: `1` o `sheet1` es la primera y `-1` o `sheet-1`, la última. Con `--list-sheets` solo se ve cuántas hojas hay y cuáles son.
+El primer comando resume un `.xlsx` o `.xls`: las hojas, las primeras y últimas filas de una de ellas y avisos sobre lo que podría llevar a datos incorrectos, como filas ocultas, texto del color de su fondo o cifras que Excel muestra divididas entre mil. El segundo muestra las celdas de una hoja o un rango. La hoja se elige por nombre o por posición: `1` o `sheet1` es la primera y `-1` o `sheet-1`, la última. Con `--list-sheets` solo se ve cuántas hojas hay y cuáles son.
 
 xltidy lee archivos `.xlsx` y `.xls`. Si el archivo es `.xlsm`, `.xlsb` u `.ods`, o tiene contraseña, el error lo dice y explica cómo obtener una copia que sí pueda leer. Mira el contenido, así que no importa si la extensión está mal.
 
 Todos los comandos muestran por defecto una vista para personas, que acorta textos y redondea números largos. Un agente de IA debe agregar `--ai`, que muestra los valores exactos y todos los detalles en texto simple. `inspect` también tiene `--json`, para programas.
+
+Si una hoja tiene un área de impresión, `inspect` toma esas filas de sus columnas y dice cuánto contenido queda fuera: cálculos auxiliares, notas o datos, como los años más recientes, si nadie actualizó el área. Si hay contenido justo al lado, `inspect` avisa en qué columnas puede continuar la tabla. Para verlas usa `--range`, porque solo se muestran las primeras celdas de cada fila. El área es solo una pista: la receta igual debe usar o descartar todo. Las recetas pueden leerla con `sheet.print_areas`.
 
 ### Recetas
 

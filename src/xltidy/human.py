@@ -31,6 +31,7 @@ _MAX_TABLES = 5
 _MAX_SHEETS = 40
 _MAX_REASONS = 8
 _MAX_HIDDEN = 8
+_MAX_OUTSIDE = 3
 _WARNING_EXAMPLES = 1
 _DOUBTFUL_EXAMPLES = 3
 _MAX_CELL_WIDTH = 24
@@ -274,6 +275,7 @@ class Screen:
 
     def _show_review(self, data: dict) -> None:
         self._show_hidden(data["sheets"])
+        self._show_outside(data["sheets"])
         warnings = data["warnings"]
         # The section of the hidden content says more. With too many sheets there is
         # none, and then the warning is the only thing that mentions it.
@@ -299,6 +301,34 @@ class Screen:
             self._print_item("!", "yellow", line)
         if more := more + max(0, len(lines) - _MAX_HIDDEN):
             self._print(f"  … {_count(more, 'more block')}", style="dim")
+        self._print()
+
+    def _show_outside(self, sheets: list[dict]) -> None:
+        """Say how much content is outside of the print area of each sheet."""
+        found = [
+            (sheet["name"], sheet["print_area"])
+            for sheet in sheets
+            if sheet.get("print_area", {}).get("cells_outside")
+        ]
+        if not found:
+            return
+        found.sort(
+            key=lambda item: (not item[1]["next_columns"], -item[1]["cells_outside"])
+        )
+        self._title("Outside of the print area", style="bold yellow")
+        for name, area in found[:_MAX_OUTSIDE]:
+            line = self._text(_one_line(name), "bold")
+            count = _count(area["cells_outside"], "cell")
+            line.append(
+                f": {count} outside of {', '.join(area['ranges'])}, "
+                f"from {area['first_outside']}."
+            )
+            if area["next_columns"]:
+                columns = ", ".join(area["next_columns"])
+                line.append(f" The table may continue in {columns}.")
+            self._print_item("!", "yellow", line)
+        if (more := len(found) - _MAX_OUTSIDE) > 0:
+            self._print(f"  … {_count(more, 'more sheet')}", style="dim")
         self._print()
 
     def _show_warnings(self, warnings: list[dict]) -> None:

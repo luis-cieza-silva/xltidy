@@ -46,6 +46,17 @@ _VISIBILITY = {
 _IMPOSSIBLE_DATE = re.compile(
     r"Cell (?P<cell>[A-Z]+\d+) is marked as a date but the serial value (?P<number>\S+)"
 )
+_MAX_ROWS = 1_048_576
+_MAX_COLUMNS = 16_384
+# The name of a sheet has quotes if it has spaces or symbols, and two for each one.
+_PRINT_AREA = re.compile(
+    r"(?:'(?:[^']|'')+'|[^\s',!()]+)!"
+    r"(?P<cells>\$?[A-Z]{1,3}\$?\d+(?::\$?[A-Z]{1,3}\$?\d+)?"
+    r"|\$?[A-Z]{1,3}:\$?[A-Z]{1,3}|\$?\d+:\$?\d+)"
+)
+_PRINT_AREAS = re.compile(
+    "{0}(?:,{0})*".format(_PRINT_AREA.pattern.replace("?P<cells>", "?:"))
+)
 # Excel writes control characters as text: a carriage return is "_x000D_". When a text
 # really has "_x000D_", its first "_" is written as "_x005F_".
 _ESCAPED_CONTROL_CHARACTER = re.compile(r"_x(00[01][0-9A-Fa-f]|005[Ff])_")
@@ -75,6 +86,7 @@ def _read(file: BinaryIO, name: str) -> Book:
         if lost:
             raise ReadError(f"{name} is damaged: missing sheets {', '.join(lost)}")
 
+        print_areas = _read_print_areas(reader)
         for position, sheet_name in enumerate(workbook.sheetnames, start=1):
             source = workbook[sheet_name]
             sheet = Sheet(
@@ -85,11 +97,36 @@ def _read(file: BinaryIO, name: str) -> Book:
             )
             if not sheet.is_chart:
                 book.warnings += _read_cells(source, sheet, formulas[sheet_name])
+                sheet.print_areas = print_areas.get(position, [])
             book.sheets.append(sheet)
 
         if _asks_to_recalculate(reader):
             book.warnings += _warn_about_placeholders(book, formulas)
     return book
+
+
+def _read_print_areas(reader: ExcelReader) -> dict[int, list[Range]]:
+    """Return the print areas by the position of their sheet.
+
+    openpyxl does not read whole columns or rows, and does not say so.
+    """
+    areas = {}
+    for index, names in reader.parser.defined_names.by_sheet().items():
+        name = names.get("_xlnm.Print_Area")
+        text = (name.value or "") if name else ""
+        # A formula, or an area that was deleted, is not a list of ranges.
+        if index == "global" or not _PRINT_AREAS.fullmatch(text):
+            continue
+        areas[index + 1] = [
+            _parse_area(match["cells"]) for match in _PRINT_AREA.finditer(text)
+        ]
+    return areas
+
+
+def _parse_area(text: str) -> Range:
+    """Read a range such as $A$1:$F$40, or whole columns or rows, such as $A:$C."""
+    left, top, right, bottom = range_boundaries(text)
+    return Range(top or 1, left or 1, bottom or _MAX_ROWS, right or _MAX_COLUMNS)
 
 
 def _open(file: BinaryIO, *, saved_values: bool) -> ExcelReader:
