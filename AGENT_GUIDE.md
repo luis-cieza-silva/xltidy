@@ -15,6 +15,8 @@ Two rules come before everything else:
    xltidy inspect report.xlsx --ai
    ```
 
+   If the command does not exist, stop and tell the user. Do not install a package with that name from the internet, and do not go on without xltidy.
+
 2. **Look at every sheet.** The summary is only a sample: it shows some rows of a sheet, and 8 cells of each row. Never write a recipe from it alone.
 
    ```
@@ -45,11 +47,11 @@ To save the tables, use `xltidy convert` with the same options. Add `--docker` t
 - **One row for each figure.** The other columns are its labels: region, product, date, unit. Years and months in the header become values of a column, not columns.
 - **Repeat the labels** of groups and titles in every row. A hierarchy uses one column for each level, always the same one: `region`, `store`. A level that a row does not have is empty.
 - **One table for each topic.** Sheets with the same structure go in one table, with what makes them different, such as the year in the name of the sheet, in a column. Put different topics in different tables.
-- **Totals are not rows.** Declare them with `Total` and discard them. The exception is a total that cannot be added up from its parts, such as the average or the percentage change of a whole country: that is data, so keep it.
+- **Totals are not rows.** Declare them with `Total` and discard them. The exception is a total that cannot be added up from its parts, such as an average or a percentage: that is data, so keep it.
 - **Units.** If the unit changes between rows, use a column `unit`. If it is the same for the whole column, it can go in the name: `value_usd`.
 - **Use the number that the file saves, with its own unit.** Excel can save 1234567 and show 1,235 under "thousands of dollars". Then the figure is 1234567 and its unit is dollars. `inspect` warns about these formats. If the format does not divide the number, the unit of the title applies as it is.
 - **Do not change figures.** Never add, round, or fill gaps. A mark such as `n.d.` or `...` is not zero: keep it as it is with `sheet.value`, and tell the user, unless the file explains what it means.
-- **Split what is joined.** `2024 P/` is the year 2024 and the mark `P/`. Notes that explain marks can go in a table of notes, or be discarded with a reason.
+- **Split what is joined.** `2024 (e)` is the year 2024 and the mark `(e)`. Notes that explain marks can go in a table of notes, or be discarded with a reason.
 - **Names** of tables and columns: in the language of the file, about the content, without the year, and with lowercase letters without accents, numbers and `_`: `sales_by_store`, not `Table1` or `sales_2024`.
 
 ## The recipe
@@ -58,20 +60,20 @@ One file with a function `transform(book)`. It can only be run by xltidy, which 
 
 Search by text, not by position, so that it also works with the next edition of the report. Do not write figures or years of the file in the code.
 
-This is a complete example. The sheet `Sales` has two levels, a preliminary year, totals and a note:
+This is a complete example. The sheet `Sales` has two levels, an estimated year, totals and a note:
 
 | | A | B | C |
 |---|---|---|---|
 | 1 | Sales by region and store | | |
 | 2 | (Thousands of dollars) | | |
-| 4 | Store | 2023 | 2024 P/ |
+| 4 | Store | 2023 | 2024 (e) |
 | 5 | North | 30 | 34 |
 | 6 | Main street (indent 1) | 10 | 12 |
 | 7 | Station (indent 1) | 20 | 22 |
 | 8 | South | 5 | 6 |
 | 9 | Harbor (indent 1) | 5 | 6 |
 | 10 | Total | 35 | 40 |
-| 11 | P/ Preliminary. | | |
+| 11 | (e) Estimated. | | |
 
 ```python
 import re
@@ -85,7 +87,7 @@ def transform(book):
     unit = sheet.find("(Thousands of dollars)")
     header = sheet.find("Store")
     total = sheet.find("Total")
-    note = sheet.find("P/", match="start")
+    note = sheet.find("(e)", match="start")
     years = [c for c in sheet.row(header.row) if c.column > header.column]
 
     # Each region, with the stores below it. The indent tells them apart.
@@ -136,7 +138,7 @@ def transform(book):
         Discard(sheet.name, title.source.coordinate, "title"),
         Discard(sheet.name, header.source.coordinate, "header"),
         Discard(sheet.name, f"A{total.row}:{last}{total.row}", "grand total"),
-        Discard(sheet.name, note.source.coordinate, "meaning of the mark P/"),
+        Discard(sheet.name, note.source.coordinate, "meaning of the mark (e)"),
     ]
     for region in regions:
         cells = f"B{region.row}:{last}{region.row}"

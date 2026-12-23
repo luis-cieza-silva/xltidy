@@ -50,7 +50,7 @@ def test_the_example_passes_without_warnings(tmp_path):
     [table] = result.tables
     assert [[v.value for v in row.values()] for row in table.rows][2:4] == [
         ["South", "Harbor", 2023, None, "Thousands of dollars", 5],
-        ["North", "Main street", 2024, "P/", "Thousands of dollars", 12],
+        ["North", "Main street", 2024, "(e)", "Thousands of dollars", 12],
     ]
     assert len(table.rows) == 6 and len(result.totals) == 6
     assert not review_recipe(EXAMPLE.encode())
