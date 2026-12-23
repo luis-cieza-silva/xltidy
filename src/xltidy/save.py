@@ -299,6 +299,10 @@ def _summarize(source: str, result: Result, report: Report) -> list[list]:
     if not report.warnings:
         rows.append(["None"])
 
+    if result.corrections:
+        rows += [[], [_Title("Corrected characters"), _Title("Right ones")]]
+        rows += [[c.wrong, c.right] for c in result.corrections]
+
     rows += [[], [_Title("Discarded content"), _Title("Cells"), _Title("Reason")]]
     for discard in result.discarded[:_MAX_DISCARDS]:
         rows.append([discard.sheet, discard.cells, discard.reason])

@@ -2,7 +2,7 @@
 
 import re
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cache
 
 from xltidy.book import Book, Range, Visibility
@@ -130,7 +130,7 @@ def mark_hidden(book: Book, result: Result) -> Result:
             ]
             table = Table(table.name, rows, table.hidden_column)
         tables.append(table)
-    return Result(tables, result.discarded, result.totals)
+    return replace(result, tables=tables)
 
 
 def check_names(result: Result) -> Report:

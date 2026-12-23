@@ -5,9 +5,18 @@ and returns a `Result`. It works without AI.
 """
 
 from xltidy.recipe_book import RecipeBook, RecipeCell, RecipeError, RecipeSheet
-from xltidy.result import Discard, InvalidResultError, Result, Table, Total, Value
+from xltidy.result import (
+    Correction,
+    Discard,
+    InvalidResultError,
+    Result,
+    Table,
+    Total,
+    Value,
+)
 
 __all__ = [
+    "Correction",
     "Discard",
     "InvalidResultError",
     "RecipeBook",

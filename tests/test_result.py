@@ -134,6 +134,9 @@ def valid_data():
         lambda data: data.update(discarded=[["D", "A1", ""]]),
         lambda data: data.update(discarded=[["D", "A1"]]),
         lambda data: data.update(totals=[["D!A1", "D!B1", 0]]),
+        lambda data: data.pop("corrections"),
+        lambda data: data.update(corrections=[["Lima", "Ica"]]),
+        lambda data: data.update(corrections=["ab"]),
     ],
 )
 def test_json_from_untrusted_code_is_checked(change):
