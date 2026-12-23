@@ -28,7 +28,7 @@ Two rules come before everything else:
 
 3. **Decide the tables** (see below), and then write `recipe.py`.
 
-4. **Check it.** Fix the cause of each failure, and repeat until it says `Result: passed`.
+4. **Check it.** Run the check as soon as you have a first version, and again after every change: it finds problems faster than reading your own code. Fix the cause of each failure, and repeat until it says `Result: passed`.
 
    ```
    xltidy check report.xlsx --recipe recipe.py --ai
@@ -49,7 +49,7 @@ To save the tables, use `xltidy convert` with the same options. Add `--docker` t
 - **One table for each topic.** Sheets with the same structure go in one table, with what makes them different, such as the year in the name of the sheet, in a column. Put different topics in different tables.
 - **Totals are not rows.** Declare them with `Total` and discard them. The exception is a total that cannot be added up from its parts, such as an average or a percentage: that is data, so keep it.
 - **Units.** If the unit changes between rows, use a column `unit`. If it is the same for the whole column, it can go in the name: `value_usd`.
-- **Use the number that the file saves, with its own unit.** Excel can save 1234567 and show 1,235 under "thousands of dollars". Then the figure is 1234567 and its unit is dollars. `inspect` warns about these formats. If the format does not divide the number, the unit of the title applies as it is.
+- **Use the number that the file saves, with its own unit.** Excel can save 1234567 and show 1,235 under "thousands of dollars". Then the figure is 1234567 and its unit is dollars, so do not copy "thousands of dollars" from the title: write `Value("dollars", unit)`, where `unit` is the cell of the title, with the word as the file writes it. `inspect` warns about these formats. If the format does not divide the number, the unit of the title applies as it is.
 - **Do not change figures.** Never add, round, or fill gaps. A mark such as `n.d.` or `...` is not zero: keep it as it is with `sheet.value`, and tell the user, unless the file explains what it means.
 - **Split what is joined.** `2024 (e)` is the year 2024 and the mark `(e)`. Notes that explain marks can go in a table of notes, or be discarded with a reason.
 - **Names** of tables and columns: in the language of the file, about the content, without the year, and with lowercase letters without accents, numbers and `_`: `sales_by_store`, not `Table1` or `sales_2024`.
@@ -60,7 +60,9 @@ One file with a function `transform(book)`. It can only be run by xltidy, which 
 
 Search by text, not by position, so that it also works with the next edition of the report. Do not write figures or years of the file in the code.
 
-This is a complete example. The sheet `Sales` has two levels, an estimated year, totals and a note:
+This is a complete example. The sheet `Sales` has two levels, an estimated year, totals and a note.
+
+**Before.** This is the Excel file, with the years as columns:
 
 | | A | B | C |
 |---|---|---|---|
@@ -74,6 +76,21 @@ This is a complete example. The sheet `Sales` has two levels, an estimated year,
 | 9 | Harbor (indent 1) | 5 | 6 |
 | 10 | Total | 35 | 40 |
 | 11 | (e) Estimated. | | |
+
+**After.** This is the table that the recipe must return, `sales_by_store`. Each figure has its own row, and the years are values of the column `year`:
+
+| region | store | year | status | unit | sales |
+|---|---|---|---|---|---|
+| North | Main street | 2023 | | Thousands of dollars | 10 |
+| North | Station | 2023 | | Thousands of dollars | 20 |
+| South | Harbor | 2023 | | Thousands of dollars | 5 |
+| North | Main street | 2024 | (e) | Thousands of dollars | 12 |
+| North | Station | 2024 | (e) | Thousands of dollars | 22 |
+| South | Harbor | 2024 | (e) | Thousands of dollars | 6 |
+
+A table with the columns `sales_2023` and `sales_2024` would be wrong, even if the check accepts it. The same applies to months.
+
+**The recipe:**
 
 ```python
 import re
@@ -146,20 +163,22 @@ def transform(book):
     return Result([Table("sales_by_store", rows)], discarded, totals)
 ```
 
+If the year is in the name of the sheet and not in a cell, cite the name: `Value(int(sheet.name), sheet.name_origin)`.
+
 ### What the recipe receives
 
 | `book` | |
 |---|---|
 | `book.sheets` | The visible sheets, in order |
 | `book.find_sheet(name, match)` | The only sheet with that name |
-| `book.with_hidden()` | The same workbook with its hidden content |
+| `book.with_hidden()` | The same workbook with its hidden content. Without it, a recipe cannot see any hidden cell |
 | `book.name`, `book.name_origin` | The name of the file, and the origin to cite it |
 
 | `sheet` | |
 |---|---|
 | `sheet.find(text, match)` | The only cell with that text. It fails if there is none, or more than one |
 | `sheet.find_all(text, match)` | A list with every cell with that text |
-| `sheet.cell(row, column)` | The cell, or `None` if it is empty or hidden |
+| `sheet.cell(row, column)` | The cell, or `None` if it is empty. A hidden cell is also `None`, unless the recipe uses `book.with_hidden()` |
 | `sheet.value(row, column)` | A `Value` with its origin. It also works if the cell is empty |
 | `sheet.merged_cell(row, column)` | Like `cell`, but any part of a merged range gives the cell with its text. Use it for headers that cover several columns |
 | `sheet.row(number)`, `sheet.column(column)` | The cells with content in a row or a column |
@@ -194,7 +213,7 @@ def transform(book):
 
 Reports hide older periods of the same table, and also calculations and copies. Look at it with `--range` and decide:
 
-- **It continues the visible table:** include it. Start with `book = book.with_hidden()`. xltidy adds a column that marks those rows. To choose its name, use `Table(name, rows, hidden_column="...")`.
+- **It continues the visible table:** include it. The first line of `transform` must be `book = book.with_hidden()`: without it, `sheet.cell` gives `None` for those cells, and searches skip them. xltidy adds a column that marks those rows. To choose its name, use `Table(name, rows, hidden_column="...")`.
 - **It is a calculation, a copy or a draft:** discard it with that reason.
 - **It is not clear:** ask.
 
@@ -208,7 +227,7 @@ Each message shows only some examples. Fix the cause, not the examples.
 | `The value cites an empty cell.` | The text is in another cell, often the first one of a merged range: use `sheet.merged_cell` |
 | `The value is empty, but its cell has content.` | Use the content of the cell |
 | `This content is not in the tables, and the recipe does not discard it.` | Look at those cells. If they are data, add them. If not, discard them with a reason |
-| `This hidden content is not in the tables` | See "Hidden content" |
+| `This hidden content is not in the tables` | Look at it with `--range`. To include it, start `transform` with `book = book.with_hidden()`. If it is not data, discard it with a reason |
 | `This content is in a table, and the recipe also discards it.` | Make the discarded range smaller. A header that a value cites is already used |
 | `The parts do not add up to the total.` | Look for missing or repeated parts, or for a subtotal between them. If the difference is only rounding, use the tolerance that the message says |
 | `A column that tells them apart may be missing.` | Two rows are the same: a label is missing, such as the group or the unit |
@@ -228,6 +247,7 @@ These make the check pass and leave the data wrong. **Never do them:**
 - Discard data, or a large range, with a reason such as "other" or "not needed".
 - Use a tolerance larger than the rounding of the file to hide a difference. If the file itself does not add up, accept only that cell, with the smallest tolerance, and tell the user.
 - Remove a `Total` because it fails.
+- Discard the header of a column whose figures are in a table. That header is one of their labels, such as the year or the month, so a value must cite it.
 - Write figures of the file in the recipe.
 
 ## When to stop and ask

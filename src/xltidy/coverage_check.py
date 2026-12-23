@@ -23,7 +23,8 @@ CHECK_NAME = "No content was left out"
 _LEFT_OUT = "This content is not in the tables, and the recipe does not discard it."
 _HIDDEN_LEFT_OUT = (
     "This hidden content is not in the tables, and the recipe does not discard it. "
-    "Include it if it continues the visible table, or discard it with a reason."
+    "Include it if it continues the visible table, or discard it with a reason. "
+    "To read it, the recipe must use book.with_hidden()."
 )
 _BOTH = "This content is in a table, and the recipe also discards it."
 _NO_SHEET = "The recipe discards something in a sheet that is not in the file."

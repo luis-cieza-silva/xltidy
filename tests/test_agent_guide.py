@@ -47,11 +47,14 @@ def test_the_example_passes_without_warnings(tmp_path):
     report = run_checks(book, result).report
 
     assert report.passed and not report.warnings
+    # The result is also the one that the guide shows.
     [table] = result.tables
-    assert [[v.value for v in row.values()] for row in table.rows][2:4] == [
-        ["South", "Harbor", 2023, None, "Thousands of dollars", 5],
-        ["North", "Main street", 2024, "(e)", "Thousands of dollars", 12],
-    ]
+    header = "| region | store | year | status | unit | sales |"
+    assert header == f"| {' | '.join(table.rows[0])} |"
+    assert [
+        ["" if v.value is None else str(v.value) for v in row.values()]
+        for row in table.rows
+    ] == read_table(header)
     assert len(table.rows) == 6 and len(result.totals) == 6
     assert not review_recipe(EXAMPLE.encode())
 
