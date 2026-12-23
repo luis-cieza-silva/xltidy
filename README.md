@@ -195,6 +195,10 @@ xltidy never changes or cuts a value to make it fit. If Excel cannot hold a tabl
 
 > **Security warning:** xltidy runs code written by an AI model that has read your file. A crafted file could try to manipulate the model. By default, recipes run without isolation. `--docker` reduces the risk and does not remove it. Small local models may be easier to manipulate. Review a recipe before trusting it.
 
+## Benchmark
+
+`check` cannot tell if a figure is under the wrong label. The programs in [benchmark](benchmark/README.md) compare the result of a recipe with one that a person reviewed, to measure how well an AI writes recipes. They are for the development of xltidy and are not installed with it.
+
 ## License
 
 [MIT](LICENSE).
@@ -261,6 +265,10 @@ Algunos archivos tienen letras dañadas por una conversión antigua, como `CA¥A
 **Límites conocidos:** xltidy no detecta un valor correcto puesto bajo la etiqueta equivocada, como la cifra de otra región, salvo que haga fallar un total. Los totales solo ayudan si la receta los declara.
 
 > **Aviso de seguridad:** las recetas son código escrito por un modelo de IA que leyó tu archivo. Por defecto se ejecutan sin aislamiento; `--docker` reduce el riesgo, pero no lo elimina. Revisa una receta antes de confiar en ella.
+
+### Benchmark
+
+`check` no puede saber si una cifra está bajo la etiqueta equivocada. Los programas de [benchmark](benchmark/README.md) comparan el resultado de una receta con otro que revisó una persona, para medir qué tan bien escribe recetas una IA. Sirven para desarrollar xltidy y no se instalan con él.
 
 ### Licencia
 
