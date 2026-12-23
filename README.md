@@ -126,6 +126,18 @@ If only part of a merged range is hidden, Excel still shows its value, so it doe
 
 Text with the color of its background, such as white on white, does not count as hidden either, because a conditional format or a table style can make it visible. `inspect` warns about it and marks it, and `check` warns if a table uses it. They do the same with a value that its number format hides, such as `;;;`, or rounds to nothing, such as 0.2 with `#,###`. A color that is only similar gives no warning. Zeros that Excel shows as empty cells, because of their format or an option of the sheet, have their own warning in `inspect`, because they may be missing data.
 
+### Damaged characters
+
+Some files have letters damaged by an old conversion, such as `CA¥A` instead of `CAÑA`. `check` rejects any change in a text, unless the recipe declares it:
+
+```
+fix = Correction("¥", "Ñ")
+Value(fix.apply(cell.text), cell)
+Result(tables, discarded, totals, corrections=[fix])
+```
+
+`check` then accepts only that change, and warns with the original and the corrected text. The summary sheet lists the corrections. The damaged characters cannot have digits, spaces or the letters A to Z, and nothing changes next to a number. Read the warning: xltidy cannot tell if a correction is right. Two corrections cannot have the same damaged characters, so a file where `?` stands for several letters is not supported yet.
+
 ### Run a recipe
 
 To run it and save the tables:
@@ -243,6 +255,8 @@ Por último, suma las partes de cada total que declara la receta y compara el re
 Si algo falla, no se guarda nada. Si nada falla pero al final dice `Some figures may be wrong`, las tablas tienen diferencias aceptadas o números que pueden significar que falta el dato: lee esos avisos antes de usarlas.
 
 El `.xlsx` tiene una hoja por tabla y, al final, la hoja "Generated with xltidy", que dice de dónde salieron las tablas, qué se comprobó, los avisos y lo descartado. Para quitarla, usa `--no-summary`. Con `--format csv` se guarda un CSV por tabla, sin resumen. Si el archivo ya existe, xltidy se detiene, salvo que uses `--overwrite`. Si una tabla no cabe en Excel, tampoco la recorta: se detiene y sugiere CSV.
+
+Algunos archivos tienen letras dañadas por una conversión antigua, como `CA¥A` en lugar de `CAÑA`. La receta puede declarar la corrección con `Correction("¥", "Ñ")`, como se ve en [Damaged characters](#damaged-characters). `check` acepta solo ese cambio y avisa con el texto original y el corregido. Los caracteres dañados no pueden tener cifras, espacios ni letras de la A a la Z, y nada cambia junto a un número. Lee el aviso: xltidy no puede saber si una corrección es correcta. Todavía no sirven si un mismo símbolo, como `?`, reemplaza a varias letras distintas.
 
 **Límites conocidos:** xltidy no detecta un valor correcto puesto bajo la etiqueta equivocada, como la cifra de otra región, salvo que haga fallar un total. Los totales solo ayudan si la receta los declara.
 

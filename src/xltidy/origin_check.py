@@ -4,13 +4,13 @@ This runs outside the container: a recipe is not trusted to check itself. It can
 tell whether a value is under the right label, such as the figure of another region.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from xltidy._conversions import Match, Source, find_match, is_blank, is_mark
 from xltidy.book import Book, CellType, Range, Sheet
 from xltidy.fillers import filler_origins
 from xltidy.report import Report, quote
-from xltidy.result import FILE_ORIGIN, SHEET_ORIGIN, Result, Value
+from xltidy.result import FILE_ORIGIN, SHEET_ORIGIN, Correction, Result, Value
 
 CHECK_NAME = "Every value is in the cells it cites"
 
@@ -36,6 +36,9 @@ _SAVED = (
 _SHOWN = (
     "The table has these numbers {}, as Excel shows them. Use the number that the file "
     "saves, with its own unit."
+)
+_CORRECTED = (
+    "The recipe corrects damaged characters in these texts. Check that they are right."
 )
 _MIXED = "The column mixes numbers as they are saved and as Excel shows them."
 
@@ -78,7 +81,7 @@ class _Column:
 
 def check_origins(book: Book, result: Result) -> Report:
     report = Report()
-    finder = _Finder(book)
+    finder = _Finder(book, result.corrections)
     for table in result.tables:
         for name in table.columns:
             column = _Column()
@@ -122,6 +125,13 @@ def _check_value(
     detail = ", which has " + ", ".join(
         _describe_content(source.content) for source in sources[:3]
     )
+    if match is None and isinstance(value, str):
+        match = find_match(value, [finder.correct(source) for source in sources])
+        # The same cell can be in many rows.
+        key = (value, place.value.origins)
+        if match and key not in finder.corrected:
+            finder.corrected.add(key)
+            report.warn(_CORRECTED, place.describe(detail))
     if match is None:
         report.fail(_DIFFERENT, place.describe(detail))
         return
@@ -199,8 +209,10 @@ def _check_column(column: _Column, report: Report) -> None:
 class _Finder:
     """Find what an origin cites, reading each sheet only once."""
 
-    def __init__(self, book: Book):
+    def __init__(self, book: Book, corrections: list[Correction]):
         self._book = book
+        self._corrections = corrections
+        self.corrected: set[tuple[str, tuple[str, ...]]] = set()
         self._sheets = {sheet.name: sheet for sheet in book.sheets}
         self._used = {sheet.name: sheet.used_range for sheet in book.sheets}
         self.fillers = filler_origins(book)
@@ -210,6 +222,15 @@ class _Finder:
         if origin not in self._found:
             self._found[origin] = self._find(origin)
         return self._found[origin]
+
+    def correct(self, source: Source) -> Source:
+        """Apply the corrections that the recipe declares to a text."""
+        text = source.content
+        if not isinstance(text, str):
+            return source
+        for correction in self._corrections:
+            text = correction.apply(text)
+        return replace(source, content=text)
 
     def _find(self, origin: str) -> tuple[Source, CellType | None]:
         if origin.startswith(FILE_ORIGIN):

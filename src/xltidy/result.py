@@ -6,6 +6,7 @@ written by untrusted code, so reading it applies the same checks.
 
 import json
 import math
+import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
@@ -155,16 +156,56 @@ class Total:
 
 
 @dataclass(frozen=True, slots=True)
+class Correction:
+    """Characters that an old conversion damaged, such as "¥" in "CA¥A", and the right
+    ones.
+
+    The damaged characters cannot have digits, spaces or the letters A to Z, so a
+    recipe cannot use it to change a figure or replace one name by another.
+    """
+
+    wrong: str
+    right: str
+
+    def __post_init__(self):
+        _require_text(self.wrong, "The wrong characters of a correction")
+        _require_text(self.right, "The right characters of a correction")
+        name = f"The correction of {self.wrong!r} by {self.right!r}"
+        # A damaged "ó" can be "Ã³", so only digits are refused there.
+        if any(c.isdecimal() for c in self.wrong) or any(
+            c.isnumeric() for c in self.right
+        ):
+            raise InvalidResultError(f"{name} cannot have numbers.")
+        # A damaged "à" is "Ã" and a space that is not the usual one.
+        if any(c.isascii() and (c.isspace() or c.isalpha()) for c in self.wrong):
+            raise InvalidResultError(
+                f"{name} must have only the damaged characters, without the letters "
+                "around them."
+            )
+        if len(self.right) > len(self.wrong):
+            raise InvalidResultError(f"{name} cannot make the text longer.")
+        if self.wrong == self.right:
+            raise InvalidResultError(f"{name} changes nothing.")
+
+    def apply(self, text: str) -> str:
+        """Correct a text, except next to a number, where it could change a figure."""
+        pattern = rf"(?<!\d){re.escape(self.wrong)}(?!\d)"
+        return re.sub(pattern, lambda _: self.right, text)
+
+
+@dataclass(frozen=True, slots=True)
 class Result:
     tables: list[Table]
     discarded: list[Discard] = field(default_factory=list)
     totals: list[Total] = field(default_factory=list)
+    corrections: list[Correction] = field(default_factory=list)
 
     def __post_init__(self):
         for items, kind in (
             (self.tables, Table),
             (self.discarded, Discard),
             (self.totals, Total),
+            (self.corrections, Correction),
         ):
             for item in items:
                 if not isinstance(item, kind):
@@ -177,6 +218,12 @@ class Result:
             if table.name.casefold() in names:
                 raise InvalidResultError(f"Two tables have the name {table.name!r}.")
             names.add(table.name.casefold())
+        wrong = [correction.wrong for correction in self.corrections]
+        if len(set(wrong)) != len(wrong):
+            raise InvalidResultError(
+                "Two corrections have the same wrong characters, so it is not clear "
+                "which one to use."
+            )
 
     def count_values(self) -> int:
         return sum(len(table.rows) * len(table.columns) for table in self.tables)
@@ -201,6 +248,7 @@ class Result:
                 ],
                 "discarded": [[d.sheet, d.cells, d.reason] for d in self.discarded],
                 "totals": [[t.total, list(t.parts), t.tolerance] for t in self.totals],
+                "corrections": [[c.wrong, c.right] for c in self.corrections],
             },
             ensure_ascii=False,
             allow_nan=False,
@@ -220,6 +268,9 @@ class Result:
                 totals=[
                     Total(total, _require_list(parts), tolerance)
                     for total, parts, tolerance in data["totals"]
+                ],
+                corrections=[
+                    Correction(wrong, right) for wrong, right in data["corrections"]
                 ],
             )
         except InvalidResultError:
