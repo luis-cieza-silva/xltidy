@@ -4,7 +4,7 @@ import pytest
 import xlsxwriter
 import xlwt
 
-from xltidy._shared import find_hidden_kinds
+from xltidy._shared import find_hidden_kinds, find_smallest_shown
 from xltidy.checks import run_checks
 from xltidy.inspection import render, show_cells
 from xltidy.recipe import RecipeBook, Result, Table, Value
@@ -53,15 +53,45 @@ def test_what_each_format_hides(number_format, hidden):
     assert find_hidden_kinds(number_format) == hidden
 
 
-def write(tmp_path, cells):
+@pytest.mark.parametrize(
+    ("number_format", "smallest"),
+    [
+        ("General", (0, 0)),
+        ("0", (0, 0)),
+        ("#,##0", (0, 0)),
+        # A negative number may show only its sign.
+        ("#,###", (0.5, 0)),
+        ("#\\ ###\\ ###", (0.5, 0)),
+        ("#,###;#,###", (0.5, 0.5)),
+        ("#,###;-#,###", (0.5, 0)),
+        ("0;#", (0, 0.5)),
+        # Each comma at the end divides by 1,000.
+        ("#,###,", (500, 0)),
+        ("#,,", (500_000, 0)),
+        # The decimal point, the sign and the text are always shown.
+        ("#.##", (0, 0)),
+        ("#%", (0, 0)),
+        ('#" kg"', (0, 0)),
+        (";;;", (0, 0)),
+        ("[<5]#", (0, 0)),
+    ],
+)
+def test_the_smallest_number_that_each_format_shows(number_format, smallest):
+    assert find_smallest_shown(number_format) == smallest
+
+
+def write(tmp_path, cells, *, hide_zeros=False):
     """Build a column with each value and its format, in both file types."""
     with xlsxwriter.Workbook(tmp_path / "report.xlsx") as workbook:
         sheet = workbook.add_worksheet("Data")
+        if hide_zeros:
+            sheet.hide_zero()
         for row, (value, number_format) in enumerate(cells):
             style = workbook.add_format({"num_format": number_format})
             sheet.write(row, 0, value, style)
     workbook = xlwt.Workbook()
     sheet = workbook.add_sheet("Data")
+    sheet.show_zero_values = not hide_zeros
     for row, (value, number_format) in enumerate(cells):
         style = xlwt.XFStyle()
         style.num_format_str = number_format
@@ -91,6 +121,35 @@ def test_values_that_a_format_hides(tmp_path):
         marked = [cell.is_invisible for cell in RecipeBook(book).sheets[0].cells]
         assert marked == [True, True, False, False, True, False, False]
         assert "A1 5 [invisible" in render(show_cells(book, None, None))
+
+
+def test_small_numbers_that_a_format_rounds_to_nothing(tmp_path):
+    cells = [
+        *((0.0002, "#,###"), (0.5, "#,###"), (400, "#,###,"), (600, "#,###,")),
+        # What is left of a subtraction that should be zero.
+        (0.3 - 0.1 - 0.2, "#,###;#,###"),
+        (0.0002, "0"),
+    ]
+    for book in write(tmp_path, cells):
+        [scaled] = [w for w in book.warnings if "divided by" in w.message]
+        assert scaled.cells == ("A3", "A4")
+        hidden, zeros = [w for w in book.warnings if w is not scaled]
+        assert "number format of these cells hides" in hidden.message
+        assert hidden.cells == ("A1", "A3")
+        assert "zeros as empty cells" in zeros.message
+        assert zeros.cells == ("A5",)
+
+
+def test_a_sheet_that_hides_its_zeros(tmp_path):
+    cells = [(0, "0"), (5, "0"), (0, "0.00"), ("0", "0")]
+    for book in write(tmp_path, cells, hide_zeros=True):
+        [zeros] = book.warnings
+        assert "zeros as empty cells" in zeros.message
+        assert zeros.cells == ("A1", "A3")
+        # They are common, so they are not marked one by one.
+        assert not any(cell.is_invisible for cell in RecipeBook(book).sheets[0].cells)
+    for book in write(tmp_path, cells):
+        assert book.warnings == []
 
 
 def test_check_warns_if_it_is_in_a_table(tmp_path):

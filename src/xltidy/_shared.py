@@ -17,6 +17,10 @@ _ELAPSED = re.compile(r"\[(h+|m+|s+)\]", re.IGNORECASE)
 _CURRENCY = re.compile(r"\[\$[^-\]]")
 # Each comma after the last digit divides the number by 1000.
 _SCALING_COMMAS = re.compile(r"[0#?](,+)(?![0#?,])")
+# "#" does not show a zero, and "?" leaves a space.
+_OPTIONAL_DIGITS = "#?, "
+# A subtraction that should be zero can leave a number such as 2.8e-17.
+_ALMOST_ZERO = 1e-9
 
 
 def simplify_number(number: int | float) -> int | float:
@@ -79,10 +83,31 @@ def find_hidden_kinds(number_format: str) -> frozenset[str]:
         ]
         if not section
     }
-    # "#" does not show a zero, and "?" leaves a space.
-    if not zero.strip("#?, "):
+    if not zero.strip(_OPTIONAL_DIGITS):
         hidden.add("zero")
     return frozenset(hidden)
+
+
+@cache
+def find_smallest_shown(number_format: str) -> tuple[float, float]:
+    """Return the smallest positive and negative numbers that a format shows.
+
+    `#,###` rounds 0.2 to zero, and then shows nothing. The numbers have no sign, and
+    are 0 if the format always shows something. A negative number without a section of
+    its own may show only its sign, so it counts as shown.
+    """
+    if _CONDITION.search(_QUOTED.sub("", number_format)):
+        return 0, 0
+    sections = _simplify_format(number_format).split(";")
+
+    def find(section: str) -> float:
+        section = section.strip()
+        if not section or section.strip(_OPTIONAL_DIGITS):
+            return 0
+        commas = _SCALING_COMMAS.search(section)
+        return 0.5 * 1000 ** (len(commas[1]) if commas else 0)
+
+    return find(sections[0]), find(sections[1]) if len(sections) > 1 else 0
 
 
 def _simplify_format(number_format: str) -> str:
@@ -119,9 +144,13 @@ def find_format_problem(cell: Cell) -> str | None:
             kind = "negative"
     else:
         return None
-    if kind not in find_hidden_kinds(cell.number_format):
-        return None
-    return "zero" if kind == "zero" else "value"
+    if kind in find_hidden_kinds(cell.number_format):
+        return "zero" if kind == "zero" else "value"
+    if cell.type is CellType.NUMBER and cell.value:
+        positive, negative = find_smallest_shown(cell.number_format)
+        if abs(cell.value) < (positive if cell.value > 0 else negative):
+            return "zero" if abs(cell.value) < _ALMOST_ZERO else "value"
+    return None
 
 
 def is_invisible(cell: Cell) -> bool:
@@ -164,10 +193,12 @@ def add_layout(
     is_row_hidden: Callable[[int], bool],
     is_column_hidden: Callable[[int], bool],
     row_heights: dict[int, float],
+    hides_zeros: bool,
 ) -> list[BookWarning]:
     """Add merged ranges and hidden rows and columns to a sheet with its cells.
 
-    Return warnings about content that a person would not see in Excel.
+    Return warnings about content that a person would not see in Excel. A sheet has an
+    option, `hides_zeros`, that shows all its zeros as empty cells.
     """
     sheet.merged = sorted(merged)
     used = sheet.used_range
@@ -196,7 +227,9 @@ def add_layout(
         elif is_invisible(cell):
             group = same_color if cell.has_background_color else no_format
             group.append(cell.coordinate)
-        elif find_format_problem(cell) == "zero":
+        elif find_format_problem(cell) == "zero" or (
+            hides_zeros and cell.type is CellType.NUMBER and cell.value == 0
+        ):
             zeros.append(cell.coordinate)
     return [
         *cell_warnings(sheet, hidden, HIDDEN_WARNING),
