@@ -107,6 +107,18 @@ def render(comparison: Comparison) -> str:
         if finding.count and outcome not in (Outcome.RIGHT, Outcome.REVIEW):
             lines += ["", f"{_NAMES[outcome]}, for example:"]
             lines += [f"  {example}" for example in finding.examples]
+    moved = {
+        label: columns
+        for label, columns in comparison.columns.items()
+        if {column.rpartition(".")[2] for column in columns}
+        != {label.rpartition(".")[2]}
+    }
+    if moved:
+        lines += ["", "Labels in columns with another name:"]
+        for label, columns in moved.items():
+            names = sorted(columns, key=lambda name: -columns[name])
+            more = ", ..." if len(names) > 3 else ""
+            lines.append(f"  {label}: {', '.join(names[:3])}{more}")
     if comparison.labels:
         lines += ["", "Labels with problems:"]
         for label, counts in comparison.labels.items():
@@ -130,7 +142,11 @@ def render(comparison: Comparison) -> str:
     if comparison.not_compared:
         names = ", ".join(comparison.not_compared)
         lines += ["", f"Tables without figures, not compared: {names}"]
-    return "\n".join([*lines, "", f"Score: {comparison.score:.1f} %"])
+    score = f"Score: {comparison.score:.1f} %"
+    if count := comparison.outcomes[Outcome.REVIEW].count:
+        highest = f"{comparison.highest_score:.1f} %"
+        score += f" (up to {highest} if the {count:,} to review are right)"
+    return "\n".join([*lines, "", score])
 
 
 def _split(text: str, mark: str) -> tuple[str, str]:

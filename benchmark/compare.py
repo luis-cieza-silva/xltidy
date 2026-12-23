@@ -3,18 +3,20 @@
 There are many right ways to build a table, so names of columns, order and how the
 tables are split do not matter. Each expected figure is found by the cell it cites. Then
 its number and its labels, such as the region and the year, must be the expected ones.
+Each label must also be in the same column in all the rows.
 
 What the rules cannot decide goes to a person, and never counts as right.
 """
 
 import math
 import unicodedata
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import date
 from enum import IntEnum
 from functools import cache, lru_cache
+from itertools import combinations
 
 from benchmark.expected import Expected, is_number
 from xltidy._conversions import is_blank
@@ -51,6 +53,10 @@ class Comparison:
     labels: dict[str, dict[Outcome, int]] = field(
         default_factory=lambda: defaultdict(lambda: defaultdict(int))
     )
+    # In which columns of the result each label is, and in how many figures.
+    columns: dict[str, dict[str, int]] = field(
+        default_factory=lambda: defaultdict(lambda: defaultdict(int))
+    )
     # Numbers that are not expected, by column.
     extra: dict[str, Finding] = field(default_factory=lambda: defaultdict(Finding))
     # Figures that are in more than one row.
@@ -64,8 +70,16 @@ class Comparison:
     @property
     def score(self) -> float:
         """The percentage of figures that are right, never rounded up."""
-        right = self.outcomes[Outcome.RIGHT].count
-        return math.floor(right * 1_000 / self.total) / 10
+        return self._get_percentage(Outcome.RIGHT)
+
+    @property
+    def highest_score(self) -> float:
+        """The score if everything to review is right."""
+        return self._get_percentage(Outcome.RIGHT, Outcome.REVIEW)
+
+    def _get_percentage(self, *outcomes: Outcome) -> float:
+        count = sum(self.outcomes[outcome].count for outcome in outcomes)
+        return math.floor(count * 1_000 / self.total) / 10
 
 
 @dataclass(frozen=True, slots=True)
@@ -86,6 +100,18 @@ class _Copy:
     detail: str
     # The labels that are not right: how they ended, and what to tell.
     labels: dict[str, tuple[Outcome, str]]
+    # The columns where each of the others is, if there is only one option.
+    columns: dict[str, tuple[str, ...]]
+
+
+@dataclass(frozen=True, slots=True)
+class _Figure:
+    """An expected figure, with what the result has for it."""
+
+    table: str
+    where: str
+    labels: dict[str, _Label]
+    copies: list[_Copy]
 
 
 def compare(book: Book, expected: Expected, result: Result) -> Comparison:
@@ -122,8 +148,7 @@ class _Comparer:
             for table, _, column in found:
                 columns[table].add(column)
 
-        # Every expected figure, with what the result has for it.
-        figures: list[tuple[str, dict[str, _Label], list[_Copy]]] = []
+        figures: list[_Figure] = []
         for table in self._expected.tables:
             figure = self._expected.figures[table.name]
             for row in table.rows:
@@ -137,12 +162,13 @@ class _Comparer:
                     self._compare_row(table.name, value, labels, place, columns)
                     for place in places.get(frozenset(value.origins), [])
                 ]
-                figures.append((f"{table.name}: {_locate(value)}", labels, copies))
+                figures.append(_Figure(table.name, _locate(value), labels, copies))
         self._review_names(figures)
+        self._review_columns(figures)
 
         comparison = Comparison()
-        for where, _, copies in figures:
-            self._count(comparison, where, copies)
+        for figure in figures:
+            self._count(comparison, figure)
         self._find_extra(comparison, places, columns)
         comparison.not_compared = [
             table.name
@@ -189,16 +215,17 @@ class _Comparer:
         index, number, column = place
         table = self._result.tables[index]
         row = table.rows[number]
-        found = [self._read(row[n]) for n in table.columns if n not in columns[index]]
+        names = [n for n in table.columns if n not in columns[index]]
+        found = {n: self._read(row[n]) for n in names}
         outcome = _compare_numbers(value.value, row[column].value)
-        copy = _Copy(table.name, column, outcome, "", {})
+        copy = _Copy(table.name, column, outcome, "", {}, {})
         if outcome is not Outcome.RIGHT:
             copy.detail = f"{value.value!r}, and the result has {row[column].value!r}"
         # The unit is in the same name as in the expected table.
         if column == self._expected.figures[name]:
             labels = {n: label for n, label in labels.items() if n != _UNIT}
         known = {n: self._known.get((name, n), set()) for n in labels}
-        copy.labels = _compare_labels(labels, found, known)
+        copy.labels, copy.columns = _compare_labels(labels, found, known)
         return copy
 
     def _review_names(self, figures) -> None:
@@ -207,12 +234,11 @@ class _Comparer:
         That is only possible if all the figures of the column have the same label.
         """
         groups = defaultdict(list)
-        for where, labels, copies in figures:
-            name = where.partition(":")[0]
-            for copy in copies:
-                for label in labels:
-                    key = (copy.table, copy.column, name, label)
-                    groups[key].append((labels[label], copy))
+        for figure in figures:
+            for copy in figure.copies:
+                for name, label in figure.labels.items():
+                    key = (copy.table, copy.column, figure.table, name)
+                    groups[key].append((label, copy))
         for (table, column, _, label), members in groups.items():
             if len({expected.key for expected, _ in members}) > 1:
                 continue
@@ -225,7 +251,29 @@ class _Comparer:
                 for _, copy in members:
                     copy.labels[label] = Outcome.REVIEW, text
 
-    def _count(self, comparison: Comparison, where: str, copies: list[_Copy]) -> None:
+    def _review_columns(self, figures: list[_Figure]) -> None:
+        """Send to review the labels that are not in their usual column.
+
+        The names of the columns can be any, but a sector must not be in the column of
+        the products in some rows.
+        """
+        groups = defaultdict(list)
+        for figure in figures:
+            for copy in figure.copies:
+                for name, columns in copy.columns.items():
+                    groups[copy.table, figure.table, name].append((columns, copy))
+        for (_, _, name), members in groups.items():
+            [(usual, _)] = Counter(columns for columns, _ in members).most_common(1)
+            for columns, copy in members:
+                if columns != usual:
+                    here, there = (
+                        " and ".join(map(quote, c)) for c in (columns, usual)
+                    )
+                    text = f"{name} is in the column {here}, and usually in {there}."
+                    copy.labels[name] = Outcome.REVIEW, text
+
+    def _count(self, comparison: Comparison, figure: _Figure) -> None:
+        where, copies = f"{figure.table}: {figure.where}", figure.copies
         if not copies:
             comparison.outcomes[Outcome.MISSING].add(where, 0)
             return
@@ -239,9 +287,11 @@ class _Comparer:
         worst = max(outcomes)
         copy = copies[outcomes.index(worst)]
         details = [copy.detail] if copy.detail else []
-        name = where.partition(":")[0]
+        for name, columns in copy.columns.items():
+            place = f"{copy.table}.{' and '.join(columns)}"
+            comparison.columns[f"{figure.table}.{name}"][place] += 1
         for label, (outcome, text) in copy.labels.items():
-            comparison.labels[f"{name}.{label}"][outcome] += 1
+            comparison.labels[f"{figure.table}.{label}"][outcome] += 1
             if outcome is Outcome.REVIEW:
                 comparison.reviews[text] += 1
             elif outcome is worst:
@@ -286,50 +336,57 @@ def _is_same(one: int | float, other: int | float) -> bool:
 
 
 def _compare_labels(
-    expected: dict[str, _Label], found: list[_Label], known: dict[str, set[str]]
-) -> dict[str, tuple[Outcome, str]]:
-    """Return the labels that are not right, and why."""
-    found = [label for label in found if not is_blank(label.value)]
+    expected: dict[str, _Label], columns: dict[str, _Label], known: dict[str, set[str]]
+) -> tuple[dict[str, tuple[Outcome, str]], dict[str, tuple[str, ...]]]:
+    """Return the labels that are not right and why, and where the others are."""
+    columns = {n: label for n, label in columns.items() if not is_blank(label.value)}
+    names, found = list(columns), list(columns.values())
     pending = {n: label for n, label in expected.items() if not is_blank(label.value)}
     blank = expected.keys() - pending.keys()
+    times_expected = Counter(label.key for label in pending.values())
+    times_found = Counter(label.key for label in found)
     # Each label of the result is used once: two levels can have the same name.
     unused = list(range(len(found)))
     problems: dict[str, tuple[Outcome, str]] = {}
+    places: dict[str, tuple[str, ...]] = {}
 
-    def is_same(label: _Label, other: _Label) -> bool:
-        return label.key == other.key
-
-    def is_same_cell(label: _Label, other: _Label) -> bool:
-        return label.key == other.key and label.contents == other.contents
-
-    for test in (is_same_cell, is_same):
+    for needs_same_cell in (True, False):
         for name, label in list(pending.items()):
             for index in unused:
-                if test(label, found[index]):
-                    unused.remove(index)
-                    del pending[name]
-                    break
+                other = found[index]
+                if label.key != other.key or (
+                    needs_same_cell and label.contents != other.contents
+                ):
+                    continue
+                unused.remove(index)
+                del pending[name]
+                if times_expected[label.key] == times_found[label.key] == 1:
+                    places[name] = (names[index],)
+                break
 
     # A date and its parts say the same. Two dates can share a column with the year.
     used_parts: set[int] = set()
     for name, label in list(pending.items()):
-        parts = _find_date_parts(label, found, unused)
-        if parts is None:
+        options = _find_date_parts(label, found, unused)
+        if not options:
             continue
+        # The best option is the one that cites the same cells.
+        options.sort(key=lambda parts: not label.contents <= _join(found, parts))
+        parts = options[0]
         used_parts |= set(parts)
         del pending[name]
-        contents = frozenset().union(*(found[i].contents for i in parts))
-        if not label.contents <= contents:
+        if not label.contents <= _join(found, parts):
             texts = " and ".join(quote(found[i].value) for i in parts)
             problems[name] = (
                 Outcome.REVIEW,
                 f"{name} {quote(label.value)} comes from other cells, as {texts}.",
             )
+        elif len(options) == 1:
+            places[name] = tuple(names[i] for i in parts)
     unused = [index for index in unused if index not in used_parts]
 
     for name, label in pending.items():
-        contents = frozenset().union(*(found[i].contents for i in unused))
-        if label.contents and label.contents <= contents:
+        if label.contents and label.contents <= _join(found, unused):
             texts = ", ".join(
                 quote(found[i].value)
                 for i in unused
@@ -355,32 +412,37 @@ def _compare_labels(
             if key in known[name] and key not in present:
                 text = f"{name} is empty, and the result has "
                 problems[name] = Outcome.WRONG_LABEL, text + quote(found[index].value)
-    return problems
+    return problems, places
+
+
+def _join(found: list[_Label], indexes: Iterable[int]) -> frozenset[str]:
+    return frozenset().union(*(found[i].contents for i in indexes))
 
 
 def _find_date_parts(
     label: _Label, found: list[_Label], unused: Iterable[int]
-) -> tuple[int, ...] | None:
+) -> list[tuple[int, ...]]:
     """Return the labels of the result that say the same date, or part of it."""
     value = as_plain_date(label.value)
     if type(value) is date:
-        # The year and the month in two columns, and then all in one text.
-        for i in range(len(found)):
-            for j in range(i + 1, len(found)):
-                if _is_date(value, found[i].value, found[j].value):
-                    return i, j
-        for i in unused:
-            is_whole = label.contents <= found[i].contents
-            if is_whole and _is_date(value, found[i].value):
-                return (i,)
-        return None
+        # The year and the month in two columns, or all in one text.
+        return [
+            pair
+            for pair in combinations(range(len(found)), 2)
+            if _is_date(value, *(found[i].value for i in pair))
+        ] or [
+            (i,)
+            for i in unused
+            if label.contents <= found[i].contents and _is_date(value, found[i].value)
+        ]
+    options = []
     for i, other in enumerate(found):
         whole = as_plain_date(other.value)
         if type(whole) is date and label.contents <= other.contents:
             is_year = label.key == str(whole.year)
             if is_year or _is_date(whole, whole.year, label.value):
-                return (i,)
-    return None
+                options.append((i,))
+    return options
 
 
 @cache

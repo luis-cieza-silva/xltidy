@@ -83,7 +83,10 @@ def test_names_and_order_do_not_matter():
         }
         for r in reversed(make_rows())
     ]
-    assert run(rows, name="other").score == 100
+    comparison = run(rows, name="other")
+    assert comparison.score == 100
+    assert "gdp.region: other.place" in render(comparison)
+    assert "another name" not in render(run(make_rows()))
 
 
 def test_tables_can_be_split():
@@ -359,3 +362,64 @@ def test_the_commands(tmp_path):
     assert "Score: 50.0 %" in output and "check: failed" in output
     other = call("score", tmp_path / "other.xlsx", *score[2:], recipe)
     assert other.exit_code == 1 and "another file" in other.output
+
+
+THREE_LEVELS = make_book(
+    {f"{c}{r}": f"{c}{r}" for c in "ABC" for r in range(1, 5)}
+    | {f"D{r}": r for r in range(1, 5)}
+)
+
+
+def make_levels(columns=("sector", "group", "product")):
+    return [
+        {
+            **{
+                name: cell(f"{c}{r}", f"{c}{r}")
+                for c, name in zip("ABC", columns, strict=True)
+            },
+            "value": cell(r, f"D{r}"),
+        }
+        for r in range(1, 5)
+    ]
+
+
+def test_levels_exchanged_in_one_row_go_to_review():
+    expected = expect(make_levels(), book=THREE_LEVELS)
+    rows = make_levels(("one", "two", "three"))
+    comparison = run(rows, expected, THREE_LEVELS)
+    assert comparison.score == 100
+    assert comparison.columns["gdp.group"] == {"gdp.two": 4}
+
+    rows[3]["two"], rows[3]["three"] = rows[3]["three"], rows[3]["two"]
+    comparison = run(rows, expected, THREE_LEVELS)
+    assert count(comparison) == {Outcome.RIGHT: 3, Outcome.REVIEW: 1}
+    assert set(comparison.reviews) == {
+        "group is in the column 'three', and usually in 'two'.",
+        "product is in the column 'two', and usually in 'three'.",
+    }
+
+
+def test_a_label_that_is_in_two_columns_does_not_say_where_it_is():
+    row = {"first": cell("Mar", "C1"), "last": cell("Mar", "C1")}
+    rows = [
+        {"first": cell("Ene-Mar", "B1"), "last": cell("Mar", "C1")},
+        row,
+    ]
+    rows = [
+        {**row, "value": cell(value, origin)}
+        for row, value, origin in zip(rows, (5, 6), ("A2", "B2"), strict=True)
+    ]
+    comparison = run(rows, expect(rows, book=DATES), DATES)
+    assert comparison.score == 100
+    assert comparison.columns["gdp.last"] == {"gdp.last": 1}
+
+
+def test_the_score_says_how_high_it_can_be():
+    rows = make_rows()
+    for row in rows[:3]:
+        row["unit"] = cell("Thousands", "A1")
+    comparison = run(rows)
+    assert (comparison.score, comparison.highest_score) == (25, 100)
+    assert "Score: 25.0 % (up to 100.0 % if the 3 to review are right)" in render(
+        comparison
+    )
