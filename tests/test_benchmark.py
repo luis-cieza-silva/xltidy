@@ -85,7 +85,7 @@ def test_names_and_order_do_not_matter():
     ]
     comparison = run(rows, name="other")
     assert comparison.score == 100
-    assert "gdp.region: other.place" in render(comparison)
+    assert "gdp.region: 'other.place'" in render(comparison)
     assert "another name" not in render(run(make_rows()))
 
 
@@ -350,6 +350,8 @@ def test_the_commands(tmp_path):
         return CliRunner().invoke(app, [str(a) for a in arguments])
 
     save = ("save", file, "--figures", "gdp.value", "--to", saved, "--recipe")
+    twice = call(*save, recipe, "--figures", "gdp.region")
+    assert twice.exit_code == 1 and "is twice" in twice.output
     assert "does not pass" in call(*save, incomplete).output
     assert not saved.exists()
     assert call(*save, recipe).exit_code == 0
@@ -423,3 +425,13 @@ def test_the_score_says_how_high_it_can_be():
     assert "Score: 25.0 % (up to 100.0 % if the 3 to review are right)" in render(
         comparison
     )
+
+
+def test_names_of_the_recipe_cannot_forge_lines():
+    rows = [
+        {"a\nScore: 100.0 %": r["region"], "value": r["value"]} for r in make_rows()
+    ]
+    rows.append({**rows[0], "value": cell(40, "B5")})
+    result = Result([Table("x\nScore: 100.0 %", rows)])
+    output = render(compare(BOOK, expect(make_rows()), result))
+    assert output.count("\nScore: ") == 1

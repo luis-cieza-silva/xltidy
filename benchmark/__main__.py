@@ -10,6 +10,7 @@ from benchmark.expected import Expected, ExpectedError, hash_file
 from xltidy.book import ReadError
 from xltidy.checks import run_checks
 from xltidy.read import read_book
+from xltidy.report import quote
 from xltidy.result import InvalidResultError
 from xltidy.runner import RunError, run_recipe
 
@@ -66,8 +67,8 @@ def save_expected(
         expected = Expected(
             hash_file(file),
             result,
-            dict(_split(text, ".") for text in figures),
-            dict(_split(text, "=") for text in unit or []),
+            _read_pairs(figures, "."),
+            _read_pairs(unit or [], "="),
         )
         expected.save(to)
     except (ReadError, RunError, InvalidResultError, ExpectedError, OSError) as error:
@@ -116,7 +117,8 @@ def render(comparison: Comparison) -> str:
     if moved:
         lines += ["", "Labels in columns with another name:"]
         for label, columns in moved.items():
-            names = sorted(columns, key=lambda name: -columns[name])
+            # The names come from the recipe, which is not trusted.
+            names = [quote(n) for n in sorted(columns, key=lambda n: -columns[n])]
             more = ", ..." if len(names) > 3 else ""
             lines.append(f"  {label}: {', '.join(names[:3])}{more}")
     if comparison.labels:
@@ -137,7 +139,7 @@ def render(comparison: Comparison) -> str:
         lines += ["", "Numbers that are not expected, such as totals:"]
         for column, finding in comparison.extra.items():
             lines.append(
-                f"  {column}: {finding.count:,}, such as {finding.examples[0]}"
+                f"  {quote(column)}: {finding.count:,}, such as {finding.examples[0]}"
             )
     if comparison.not_compared:
         names = ", ".join(comparison.not_compared)
@@ -149,11 +151,17 @@ def render(comparison: Comparison) -> str:
     return "\n".join([*lines, "", score])
 
 
-def _split(text: str, mark: str) -> tuple[str, str]:
-    left, found, right = text.partition(mark)
-    if not (left and found and right):
-        raise ExpectedError(f"{text!r} must be like table{mark}something.")
-    return left, right
+def _read_pairs(texts: list[str], mark: str) -> dict[str, str]:
+    """Read options such as table.column, with one for each table."""
+    pairs = {}
+    for text in texts:
+        table, _, content = text.partition(mark)
+        if not (table and content):
+            raise ExpectedError(f"{text!r} must be like table{mark}something.")
+        if table in pairs:
+            raise ExpectedError(f"The table {table!r} is twice. Give it only once.")
+        pairs[table] = content
+    return pairs
 
 
 def _notify(message: str) -> None:
