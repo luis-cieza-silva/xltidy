@@ -312,9 +312,10 @@ class Screen:
         ]
         if not found:
             return
-        found.sort(key=lambda item: -item[1]["cells_outside"])
-        title = "Outside of the print area, which is often the published table"
-        self._title(title, style="bold yellow")
+        found.sort(
+            key=lambda item: (not item[1]["next_columns"], -item[1]["cells_outside"])
+        )
+        self._title("Outside of the print area", style="bold yellow")
         for name, area in found[:_MAX_OUTSIDE]:
             line = self._text(_one_line(name), "bold")
             count = _count(area["cells_outside"], "cell")
@@ -322,6 +323,9 @@ class Screen:
                 f": {count} outside of {', '.join(area['ranges'])}, "
                 f"from {area['first_outside']}."
             )
+            if area["next_columns"]:
+                columns = ", ".join(area["next_columns"])
+                line.append(f" The table may continue in {columns}.")
             self._print_item("!", "yellow", line)
         if (more := len(found) - _MAX_OUTSIDE) > 0:
             self._print(f"  … {_count(more, 'more sheet')}", style="dim")

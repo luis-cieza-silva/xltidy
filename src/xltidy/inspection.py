@@ -254,6 +254,10 @@ def _describe(sheet: Sheet, max_listed: int = _MAX_LISTED) -> dict:
             "ranges": [str(area) for area in sheet.print_areas],
             "cells_outside": len(outside),
             "first_outside": sheet.cells[min(outside)].coordinate if outside else None,
+            # The table goes on there if the area is old, as with newer years.
+            "next_columns": _join_consecutive(
+                sorted(_find_next_columns(sheet)), get_column_letter
+            ),
         }
     if sheet.merged:
         description["merged"] = _some(map(str, sheet.merged), max_listed)
@@ -273,22 +277,48 @@ def _describe(sheet: Sheet, max_listed: int = _MAX_LISTED) -> dict:
     return description
 
 
+def _find_next_columns(sheet: Sheet) -> set[int]:
+    """Return the visible columns with content right next to the print areas.
+
+    An empty column ends them: it often separates the table from the calculations.
+    """
+    found = set()
+    for area in sheet.print_areas:
+        filled = {
+            cell.column
+            for cell in sheet.cells.values()
+            if area.first_row <= cell.row <= area.last_row and _has_content([cell])
+        }
+        for column, step in [(area.last_column + 1, 1), (area.first_column - 1, -1)]:
+            while column in filled:
+                found.add(column)
+                column += step
+    return {
+        column
+        for column in found - sheet.hidden_columns
+        if not any(a.first_column <= column <= a.last_column for a in sheet.print_areas)
+    }
+
+
 def _sample(sheet: Sheet, head: int, tail: int) -> dict:
     """Return the first and last visible rows of a sheet.
 
     A row with only spaces looks empty, and would take the place of a note or a total.
-    So would the calculations next to the print area, if there is one. The notes below
-    it are often outside too, so only the columns of the area matter.
+    So would the calculations far from the print area, if there is one. The notes below
+    it are often outside too, so only the columns of the area matter, and the ones right
+    next to it, because an old area can leave out the newest data.
     """
     rows: dict[int, list[Cell]] = {}
     shown = [
         cell for _, cell in sorted(sheet.cells.items()) if not sheet.is_hidden(cell)
     ]
+    next_columns = _find_next_columns(sheet)
     # The print area can be somewhere else, by mistake.
     printed = [
         cell
         for cell in shown
-        if any(
+        if cell.column in next_columns
+        or any(
             area.first_column <= cell.column <= area.last_column
             for area in sheet.print_areas
         )
@@ -444,6 +474,11 @@ def _render_sheet(sheet: dict, formats: dict[str, str]) -> list[str]:
         if area["first_outside"]:
             outside += f", from {area['first_outside']}"
         lines.append(f"  Print area: {ranges}. With content outside: {outside}")
+        if area["next_columns"]:
+            columns = ", ".join(area["next_columns"])
+            lines.append(
+                f"  The table may continue outside of the print area, in: {columns}"
+            )
     for key, label in [
         ("merged", "Merged"),
         ("hidden_rows", "Hidden rows"),

@@ -120,7 +120,7 @@ class RecipeSheet:
     def print_areas(self) -> list[Range]:
         """What the file says to print, if it does. `(row, column) in area` works.
 
-        It is often the published table, with auxiliary calculations outside.
+        It is a hint: calculations can be outside, and also the newest data.
         """
         return list(self._sheet.print_areas)
 

@@ -1,4 +1,4 @@
-"""The print area is often the published table, and the rest, calculations."""
+"""The print area can be the published table, or an old part of it."""
 
 import struct
 import zipfile
@@ -132,6 +132,7 @@ def test_inspect_shows_it_and_takes_the_sample_from_it():
         "ranges": ["A1:B3"],
         "cells_outside": 22,
         "first_outside": "D1",
+        "next_columns": [],
     }
     assert [cell["cell"] for cell in described["sample"]["cells"]] == [
         *("A1", "B1", "A2", "B2", "A3")
@@ -148,6 +149,34 @@ def test_the_notes_below_the_area_stay_in_the_sample():
     sample = summarize(make_book(sheet))["sheets"][0]["sample"]
 
     assert [cell["cell"] for cell in sample["cells"]] == ["A1", "B1", "A2", "B2", "A3"]
+
+
+def test_an_old_area_does_not_hide_the_newest_years():
+    rows = [
+        ["Region", 2023, 2024, 2025, None, "check"],
+        ["Lima", 1, 2, 3, None, 10],
+    ]
+    sheet = make_sheet(rows, print_areas=[Range.parse("A1:B2")])
+    summary = summarize(make_book(sheet))
+    [described] = summary["sheets"]
+
+    assert described["print_area"]["next_columns"] == ["C:D"]
+    assert [cell["cell"] for cell in described["sample"]["cells"]] == [
+        *("A1", "B1", "C1", "D1", "A2", "B2", "C2", "D2")
+    ]
+    assert "may continue outside of the print area, in: C:D" in render(summary)
+    human = draw(lambda s: s.show_summary(summary, {"sheets": []}, "report.xlsx"))
+    assert "The table may continue in C:D." in " ".join(human.split())
+
+
+def test_hidden_columns_do_not_cut_the_table():
+    rows = [["Region", 2023, 2024, 2025], ["Lima", 1, 2, 3]]
+    area = Range.parse("A1:B2")
+    sheet = make_sheet(rows, print_areas=[area], hidden_columns={3})
+
+    [described] = summarize(make_book(sheet))["sheets"]
+
+    assert described["print_area"]["next_columns"] == ["D"]
 
 
 def test_an_area_without_content_does_not_leave_the_sample_empty():
