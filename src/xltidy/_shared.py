@@ -92,9 +92,8 @@ def find_hidden_kinds(number_format: str) -> frozenset[str]:
 def find_smallest_shown(number_format: str) -> tuple[float, float]:
     """Return the smallest positive and negative numbers that a format shows.
 
-    `#,###` rounds 0.2 to zero, and then shows nothing. The numbers have no sign, and
-    are 0 if the format always shows something. A negative number without a section of
-    its own may show only its sign, so it counts as shown.
+    `#,###` rounds 0.2 to zero, and then shows nothing, not even the sign of -0.2. The
+    numbers have no sign, and are 0 if the format always shows something.
     """
     if _CONDITION.search(_QUOTED.sub("", number_format)):
         return 0, 0
@@ -107,7 +106,20 @@ def find_smallest_shown(number_format: str) -> tuple[float, float]:
         commas = _SCALING_COMMAS.search(section)
         return 0.5 * 1000 ** (len(commas[1]) if commas else 0)
 
-    return find(sections[0]), find(sections[1]) if len(sections) > 1 else 0
+    return find(sections[0]), find(sections[1] if len(sections) > 1 else sections[0])
+
+
+@cache
+def has_text_for_zero(number_format: str) -> bool:
+    """Tell whether a format has a section for zeros with a text, such as `0;-0;"-"`.
+
+    Excel shows it even if the sheet hides its zeros.
+    """
+    if _CONDITION.search(_QUOTED.sub("", number_format)):
+        return False
+    sections = _simplify_format(number_format).split(";")
+    zero = sections[2] if len(sections) > 2 else ""
+    return bool(zero.strip(_OPTIONAL_DIGITS)) and "0" not in zero
 
 
 def _simplify_format(number_format: str) -> str:
@@ -228,7 +240,10 @@ def add_layout(
             group = same_color if cell.has_background_color else no_format
             group.append(cell.coordinate)
         elif find_format_problem(cell) == "zero" or (
-            hides_zeros and cell.type is CellType.NUMBER and cell.value == 0
+            hides_zeros
+            and cell.type is CellType.NUMBER
+            and cell.value == 0
+            and not has_text_for_zero(cell.number_format)
         ):
             zeros.append(cell.coordinate)
     return [

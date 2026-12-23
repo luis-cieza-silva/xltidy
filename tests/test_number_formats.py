@@ -59,15 +59,15 @@ def test_what_each_format_hides(number_format, hidden):
         ("General", (0, 0)),
         ("0", (0, 0)),
         ("#,##0", (0, 0)),
-        # A negative number may show only its sign.
-        ("#,###", (0.5, 0)),
-        ("#\\ ###\\ ###", (0.5, 0)),
+        # Without a section for negatives, Excel does not show the sign either.
+        ("#,###", (0.5, 0.5)),
+        ("#\\ ###\\ ###", (0.5, 0.5)),
         ("#,###;#,###", (0.5, 0.5)),
         ("#,###;-#,###", (0.5, 0)),
         ("0;#", (0, 0.5)),
         # Each comma at the end divides by 1,000.
-        ("#,###,", (500, 0)),
-        ("#,,", (500_000, 0)),
+        ("#,###,", (500, 500)),
+        ("#,,", (500_000, 500_000)),
         # The decimal point, the sign and the text are always shown.
         ("#.##", (0, 0)),
         ("#%", (0, 0)),
@@ -129,24 +129,26 @@ def test_small_numbers_that_a_format_rounds_to_nothing(tmp_path):
         # What is left of a subtraction that should be zero.
         (0.3 - 0.1 - 0.2, "#,###;#,###"),
         (0.0002, "0"),
+        (-0.2, "#,###"),
     ]
     for book in write(tmp_path, cells):
         [scaled] = [w for w in book.warnings if "divided by" in w.message]
         assert scaled.cells == ("A3", "A4")
         hidden, zeros = [w for w in book.warnings if w is not scaled]
         assert "number format of these cells hides" in hidden.message
-        assert hidden.cells == ("A1", "A3")
+        assert hidden.cells == ("A1", "A3", "A7")
         assert "zeros as empty cells" in zeros.message
         assert zeros.cells == ("A5",)
 
 
 def test_a_sheet_that_hides_its_zeros(tmp_path):
-    cells = [(0, "0"), (5, "0"), (0, "0.00"), ("0", "0")]
+    cells = [(0, "0"), (5, "0"), (0, "0.00"), ("0", "0"), (0, '0;-0;"-"')]
     for book in write(tmp_path, cells, hide_zeros=True):
         [zeros] = book.warnings
         assert "zeros as empty cells" in zeros.message
         assert zeros.cells == ("A1", "A3")
-        # They are common, so they are not marked one by one.
+        # Excel shows the "-" of the last one.
+        # Zeros are common, so they are not marked one by one.
         assert not any(cell.is_invisible for cell in RecipeBook(book).sheets[0].cells)
     for book in write(tmp_path, cells):
         assert book.warnings == []
