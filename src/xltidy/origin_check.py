@@ -33,6 +33,10 @@ _SAVED = (
     "Excel shows these numbers {}, and the table has them as they are saved. A unit "
     'such as "thousands" in the title may not apply. Check the unit.'
 )
+_SHOWN = (
+    "The table has these numbers {}, as Excel shows them. Use the number that the file "
+    "saves, with its own unit."
+)
 _MIXED = "The column mixes numbers as they are saved and as Excel shows them."
 
 _OPPOSITE = {".": ",", ",": ".", "day": "month", "month": "day"}
@@ -69,7 +73,7 @@ class _Column:
     ambiguous: list[tuple[_Place, str, str]] = field(default_factory=list)
     # With what Excel does to each number, such as "divided by 1,000".
     saved: list[tuple[_Place, str, str]] = field(default_factory=list)
-    shown: list[tuple[_Place, str]] = field(default_factory=list)
+    shown: list[tuple[_Place, str, str]] = field(default_factory=list)
 
 
 def check_origins(book: Book, result: Result) -> Report:
@@ -164,7 +168,7 @@ def _remember(match: Match, place: _Place, detail: str, column: _Column) -> None
     if match.scale == "saved":
         column.saved.append((place, detail, match.change))
     elif match.scale == "shown":
-        column.shown.append((place, detail))
+        column.shown.append((place, detail, match.change))
 
 
 def _check_column(column: _Column, report: Report) -> None:
@@ -186,6 +190,10 @@ def _check_column(column: _Column, report: Report) -> None:
     else:
         for place, detail, change in column.saved:
             report.warn(_SAVED.format(change), place.describe(detail))
+        for place, detail, change in column.shown:
+            # A percentage is usually written as 25 and not as 0.25.
+            if change.startswith("divided"):
+                report.warn(_SHOWN.format(change), place.describe(detail))
 
 
 class _Finder:
