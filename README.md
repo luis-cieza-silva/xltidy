@@ -181,6 +181,10 @@ xltidy never changes or cuts a value to make it fit. If Excel cannot hold a tabl
 
 > **Security warning:** xltidy runs code written by an AI model that has read your file. A crafted file could try to manipulate the model. By default, recipes run without isolation. `--docker` reduces the risk and does not remove it. Small local models may be easier to manipulate. Review a recipe before trusting it.
 
+## License
+
+[MIT](LICENSE).
+
 ## Español
 
 Harness que ayuda a un agente de IA a convertir Excel difíciles en tablas tidy. El resultado es código Python que transforma el archivo sin IA.
@@ -239,3 +243,7 @@ El `.xlsx` tiene una hoja por tabla y, al final, la hoja "Generated with xltidy"
 **Límites conocidos:** xltidy no detecta un valor correcto puesto bajo la etiqueta equivocada, como la cifra de otra región, salvo que haga fallar un total. Los totales solo ayudan si la receta los declara.
 
 > **Aviso de seguridad:** las recetas son código escrito por un modelo de IA que leyó tu archivo. Por defecto se ejecutan sin aislamiento; `--docker` reduce el riesgo, pero no lo elimina. Revisa una receta antes de confiar en ella.
+
+### Licencia
+
+[MIT](LICENSE).

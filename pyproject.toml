@@ -4,6 +4,8 @@ version = "0.0.0"
 description = "Helps an AI agent turn hard-to-read Excel files into tidy tables"
 readme = "README.md"
 requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
 dependencies = [
     "openpyxl>=3.1.5,<3.2",
     "rich>=13.8",
