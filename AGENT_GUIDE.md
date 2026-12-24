@@ -34,7 +34,7 @@ Two rules come before everything else:
    xltidy check report.xlsx --recipe recipe.py --ai
    ```
 
-5. **Read the warnings.** They do not stop you, but each one needs a reason.
+5. **Read the warnings.** They do not stop you, but each one needs a reason. If the result says `Some figures may be wrong`, correct the recipe, or explain to the user why the figures are right.
 
 6. **Compare figures with the file yourself.** The check cannot tell if a figure is under the wrong label, such as the figure of one region in the row of another. Take about 10 figures and look at each one and all its labels with `--range`: the first, the last, the newest period, the deepest level, and a hidden one if there are any.
 
@@ -88,7 +88,7 @@ This is a complete example. The sheet `Sales` has two levels, an estimated year,
 | North | Station | 2024 | (e) | Thousands of dollars | 22 |
 | South | Harbor | 2024 | (e) | Thousands of dollars | 6 |
 
-A table with the columns `sales_2023` and `sales_2024` would be wrong, even if the check accepts it. The same applies to months.
+A table with the columns `sales_2023` and `sales_2024` would be wrong. The same applies to months. The check does not fail, but it says that some figures may be wrong.
 
 **The recipe:**
 
@@ -150,12 +150,12 @@ def transform(book):
             )
         )
 
-    last = years[-1].source.coordinate.rstrip("0123456789")
+    last = years[-1].coordinate.rstrip("0123456789")
     discarded = [
-        Discard(sheet.name, title.source.coordinate, "title"),
-        Discard(sheet.name, header.source.coordinate, "header"),
+        Discard(sheet.name, title.coordinate, "title"),
+        Discard(sheet.name, header.coordinate, "header"),
         Discard(sheet.name, f"A{total.row}:{last}{total.row}", "grand total"),
-        Discard(sheet.name, note.source.coordinate, "meaning of the mark (e)"),
+        Discard(sheet.name, note.coordinate, "meaning of the mark (e)"),
     ]
     for region in regions:
         cells = f"B{region.row}:{last}{region.row}"
@@ -194,7 +194,7 @@ If the year is in the name of the sheet and not in a cell, cite the name: `Value
 | `cell.text` | The same as text, without extra spaces or line breaks |
 | `cell.row`, `cell.column` | Numbers, from 1 |
 | `cell.origin` | Where it is: `"Sales!B4"` |
-| `cell.source.coordinate` | Only the cell: `"B4"`. Use it in `Discard` |
+| `cell.coordinate` | Only the cell: `"B4"`. Use it in `Discard` |
 | `cell.indent`, `cell.bold` | They often show the levels of a hierarchy |
 | `cell.hidden`, `cell.is_invisible` | If Excel hides the cell, or its text cannot be seen |
 | `cell.type`, `cell.number_format` | The type of the content, and how Excel shows it |
@@ -233,12 +233,19 @@ Each message shows only some examples. Fix the cause, not the examples.
 | `A column that tells them apart may be missing.` | Two rows are the same: a label is missing, such as the group or the unit |
 | `has no cell with the text` or `cells with the text` | The search finds nothing, or too much. Look at the sheet again, and use `match` or `find_all` |
 | `The rest of the column shows that the value was misread.` | Decimal and thousands marks, or day and month, were exchanged |
+| `The unit is wrong. Excel shows these numbers` | The table has the saved number, so take the scale out of its unit: "dollars", and not "thousands of dollars" |
+| `The unit is wrong. The table has these numbers` | Do not divide the number. Use `cell.value`, with the unit without its scale |
 
 | Warning | What to do |
 |---|---|
 | `Excel shows these numbers` | The unit of the title may not apply to the saved number. Check it |
 | `The recipe discards numbers. Check the reason.` | If they are totals, declare them. If they are data, add them to a table |
-| `The recipe declares no totals.` | If the file has any, declare them |
+| `The recipe declares no totals` | If the file has any, declare them. If the message says that it has some, look at the cells that it shows |
+| `These numbers are in no table, but a total of the file includes them.` | A row or a column of data is probably missing, such as a hidden month. Add it. Do not remove the total |
+| `The recipe discards hidden numbers that are similar to the visible table` | They are probably other periods of the same table. Include them with `book.with_hidden()` |
+| `These columns are periods` | Use one row for each period, and cite its header |
+| `These labels are numbers that Excel hides` | They are often a draft next to the header. Discard that column, unless it is a label |
+| `These texts end with a mark` | Keep the mark in its own column, such as `status`. It says that a figure is preliminary or estimated |
 | `This number may stand for missing data` | If it does, leave it empty: `Value(None, cell)` |
 | `The difference is accepted, but rounding cannot explain it.` | The file itself may be wrong. Never correct it. Tell the user |
 
