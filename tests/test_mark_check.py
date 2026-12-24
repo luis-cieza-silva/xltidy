@@ -77,7 +77,7 @@ def test_a_mark_that_the_rows_lose_warns_once():
         {"month": Value("April", "Data!A1"), "sales": sales},
         {"month": Value("May", "Data!A3"), "sales": sales},
     )
-    assert report.passed and not report.has_doubts
+    assert report.passed and report.has_doubts
     assert report.warnings[_LOST].examples == [
         "Table 'sales', column 'month': 'Data!A1' has 'April P/', and its rows do not "
         "have the mark"

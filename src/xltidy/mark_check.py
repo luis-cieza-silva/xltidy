@@ -60,6 +60,7 @@ def check_marks(result: Result, read: Callable[[str], object]) -> Report:
                 _LOST,
                 f"Table {quote(table.name)}, column {quote(name)}: {quote(origin)} has "
                 f"{quote(read(origin))}, and its rows do not have the mark",
+                is_doubtful=True,
             )
     return report
 
