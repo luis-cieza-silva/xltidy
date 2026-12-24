@@ -9,6 +9,7 @@ from xltidy.accounting import Accounting, count_numbers
 from xltidy.book import Book, Range, Visibility
 from xltidy.coverage_check import Coverage, check_coverage
 from xltidy.fillers import check_fillers
+from xltidy.label_check import check_labels
 from xltidy.origin_check import check_origins
 from xltidy.report import Report, quote
 from xltidy.result import FILE_ORIGIN, InvalidResultError, Result, Table, Value
@@ -86,9 +87,11 @@ def run_checks(book: Book, result: Result) -> Checked:
     marked = mark_hidden(book, result)
     coverage, totals = check_coverage(book, result), check_totals(book, result)
     suspicious = coverage.suspicious | totals.missing
+    names = check_names(marked)
+    names.add(check_labels(book, result))
     return Checked(
         marked,
-        check_names(marked),
+        names,
         check_origins(book, result),
         coverage,
         totals.report,
