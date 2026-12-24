@@ -4,12 +4,16 @@ The totals of the file are an independent way to find figures that are missing o
 the wrong place. The figures are never corrected: the file itself can be wrong.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import Context, Decimal
+
+from openpyxl.utils import get_column_letter
 
 from xltidy._conversions import is_blank
 from xltidy._numbers import read_number
+from xltidy._sums import find_sums
 from xltidy.book import Book, Cell, CellType, Range, Sheet
+from xltidy.coverage_check import group_by_sheet
 from xltidy.report import Report, quote
 from xltidy.result import Result, Total
 
@@ -24,6 +28,14 @@ _NONE = (
     "The recipe declares no totals. If the file has any, declare them: they help to "
     "find figures that are missing or in the wrong place."
 )
+_UNDECLARED = (
+    "The recipe declares no totals, and the file has some. Declare them, so that all "
+    "of them are added up."
+)
+_MISSING = (
+    "These numbers are in no table, but a total of the file includes them. If they are "
+    "data, add them to a table."
+)
 _NOT_VERIFIED = "The total cannot be verified, because some parts have no number."
 _LARGE_TOLERANCE = "The difference is accepted, but rounding cannot explain it."
 
@@ -35,24 +47,162 @@ _SMALL_RANGE = 10_000
 # A smaller difference still warns, but it does not make the figures doubtful.
 _MIN_SHARE = 0.001
 
+# One number can be the sum of others by chance.
+_MIN_SUMS = 2
+
 Position = tuple[int, int]
+# The name of the sheet, and the position in it.
+Place = tuple[str, Position]
 
 
 def check_totals(book: Book, result: Result) -> Report:
     report = Report()
+    sheets = {sheet.name: sheet for sheet in book.sheets}
+    verified = [t for t in result.totals if _check_total(t, sheets, report)]
+    _find_missing(result, verified, sheets, report)
     if not result.totals:
-        report.warn(_NONE)
         report.checks[CHECK_NAME] = "Not checked: the recipe declares no totals"
         return report
 
-    sheets = {sheet.name: sheet for sheet in book.sheets}
-    verified = sum(_check_total(total, sheets, report) for total in result.totals)
     label = "Passed" if verified else "Not checked"
-    outcome = f"{label}: {verified:,} of {len(result.totals):,} totals"
+    outcome = f"{label}: {len(verified):,} of {len(result.totals):,} totals"
     if accepted := report.warnings.get(_LARGE_TOLERANCE):
         outcome += f", {accepted.count:,} with an accepted difference"
     report.checks[CHECK_NAME] = outcome if report.passed else "Failed"
     return report
+
+
+def _find_missing(
+    result: Result, verified: list[Total], sheets: dict[str, Sheet], report: Report
+) -> None:
+    """Warn about the numbers that a total includes and that no table has.
+
+    The recipe can forget a total, or discard a figure with a false reason. So this also
+    looks for the discarded numbers that are the sum of the cells next to them.
+    """
+    used = group_by_sheet(
+        origin
+        for table in result.tables
+        for row in table.rows
+        for value in row.values()
+        for origin in value.origins
+    )
+    declared = group_by_sheet(total.total for total in result.totals)
+    known = {(name, position) for name in declared for position in declared[name]}
+    in_tables = {(name, position) for name in used for position in used[name]}
+
+    # The parts of each total. A declared one says more than one that was found.
+    parts_of: dict[Place, list[Place]] = {}
+    for name, sheet in sheets.items():
+        totals = declared.get(name, set())
+        others = sheet.cells.keys() - used.get(name, set()) - totals
+        for position, parts in find_sums(sheet, others, totals).items():
+            known.add((name, position))
+            # With one number and zeros, it can be the same figure in two places.
+            if sum(_get_number(sheets, (name, part)) != 0 for part in parts) > 1:
+                parts_of[name, position] = [(name, part) for part in parts]
+    found = [
+        place
+        for place, parts in sorted(parts_of.items())
+        if any(part in in_tables for part in parts)
+    ]
+    for total in verified:
+        name, place = _split(total.total)
+        parts_of[name, (place.first_row, place.first_column)] = [
+            (sheet_name, (cell.row, cell.column))
+            for part in total.parts
+            for sheet_name, block in [_split(part)]
+            for cell in _find_parts({sheet_name: [block]}, sheets).cells
+        ]
+
+    lines: dict[tuple[str, str, int], _Missing] = {}
+    for place, parts in sorted(parts_of.items()):
+        missing = {}
+        for part in parts:
+            if part not in in_tables and part not in known:
+                number = _get_number(sheets, part)
+                if number:
+                    missing[part] = number
+        # Without any part in a table, it can be the total of something else.
+        if not missing or not any(part in in_tables for part in parts):
+            continue
+        for part in missing:
+            line = _get_line(part, place)
+            lines.setdefault(line, _Missing(place, sum(missing.values()))).add(part)
+    for (name, kind, _), line in sorted(lines.items(), key=lambda item: item[0]):
+        total = _get_number(sheets, line.total)
+        size = max(abs(total), abs(line.sum))
+        report.warn(
+            _MISSING,
+            f"{quote(name)}, {line.describe(kind)}. The total "
+            f"{quote(_name(line.total))} has {_format(total)}, and its other parts add "
+            f"up to {_format(total - line.sum)}",
+            weight=float(abs(line.sum) / size),
+            is_doubtful=True,
+        )
+
+    if result.totals:
+        return
+    if len(found) < _MIN_SUMS:
+        report.warn(_NONE)
+        return
+    for place in found:
+        parts = [part for _, part in parts_of[place]]
+        report.warn(
+            _UNDECLARED,
+            f"{quote(_name(place))} is the sum of {len(parts):,} numbers, from "
+            f"{_name_cell(min(parts))} to {_name_cell(max(parts))}",
+            is_doubtful=True,
+        )
+
+
+@dataclass(slots=True)
+class _Missing:
+    """Numbers of a row or column that are in no table, and a total with them."""
+
+    total: Place
+    # What the total has of them.
+    sum: Decimal
+    cells: set[Position] = field(default_factory=set)
+
+    def add(self, place: Place) -> None:
+        self.cells.add(place[1])
+
+    def describe(self, kind: str) -> str:
+        row, column = first = min(self.cells)
+        line = get_column_letter(column) if kind == "column" else row
+        count = "1 number" if len(self.cells) == 1 else f"{len(self.cells):,} numbers"
+        return f"{kind} {line}, from {_name_cell(first)}: {count}"
+
+
+def _get_line(part: Place, total: Place) -> tuple[str, str, int]:
+    """Return the line of a part that is not the one of its total.
+
+    The total of a row can miss one column, which other rows miss too.
+    """
+    name, (row, column) = part
+    if (name, row) == (total[0], total[1][0]):
+        return name, "column", column
+    return name, "row", row
+
+
+def _get_number(sheets: dict[str, Sheet], place: Place) -> Decimal:
+    """Return the number of a cell, or zero if it has none."""
+    name, position = place
+    return next(iter(_read(sheets[name].cells[position]).values()), Decimal())
+
+
+def _split(origin: str) -> tuple[str, Range]:
+    name, _, cells = origin.rpartition("!")
+    return name, Range.parse(cells)
+
+
+def _name(place: Place) -> str:
+    return f"{place[0]}!{_name_cell(place[1])}"
+
+
+def _name_cell(position: Position) -> str:
+    return f"{get_column_letter(position[1])}{position[0]}"
 
 
 @dataclass(slots=True)

@@ -8,7 +8,13 @@ from xltidy.book import Book, Cell, CellType, Sheet
 from xltidy.cli import app
 from xltidy.detect import FileType
 from xltidy.recipe import Result, Table, Total, Value
-from xltidy.totals_check import CHECK_NAME, check_totals
+from xltidy.totals_check import (
+    _MISSING,
+    _NONE,
+    _UNDECLARED,
+    CHECK_NAME,
+    check_totals,
+)
 
 from .test_coverage_check import examples, make_sheet
 from .test_program import RECIPE
@@ -257,3 +263,107 @@ def test_convert_saves_nothing_if_a_total_is_wrong(tmp_path):
     assert "'Sheet1!A4' has 4, and its 2 parts add up to 3" in result.stdout
     assert "Nothing was saved" in result.stdout
     assert not list(tmp_path.glob("*tidy*"))
+
+
+# Two zones with their cities, and totals at the end of each row and column.
+SALES = [
+    ["City", "Jan", "Feb", "Mar", "Total"],
+    ["Coast", 13, 25, 37, 75],
+    ["Lima", 11, 21, 31, 63],
+    ["Ica", 2, 4, 6, 12],
+    ["Andes", 57, 108, 159, 324],
+    ["Cusco", 50, 100, 150, 300],
+    ["Puno", 7, 8, 9, 24],
+    ["Total", 70, 133, 196, 399],
+]
+CITIES = (3, 4, 6, 7)
+
+
+def check_sales(columns, *totals, rows=SALES, cities=CITIES):
+    """Check a recipe that has the cities in its table, but only those months."""
+    used = [f"Data!{column}{row}" for row in cities for column in columns]
+    table = Table("t", [{"sales": Value(origin, origin)} for origin in used])
+    book = Book("report.xlsx", FileType.XLSX, [make_sheet(rows)])
+    return check_totals(book, Result([table], [], list(totals)))
+
+
+CITY_TOTALS = [Total(f"Data!E{row}", f"Data!B{row}:D{row}") for row in CITIES]
+MONTH_TOTALS = [
+    Total(f"Data!{column}{total}", [f"Data!{column}{part}" for part in parts])
+    for column in "CD"
+    for total, parts in ((2, (3, 4)), (5, (6, 7)), (8, (2, 5)))
+]
+
+
+@pytest.mark.parametrize(
+    "totals",
+    [
+        # They include January, so they add up.
+        CITY_TOTALS,
+        # They say nothing about January, and the recipe does not declare the others.
+        MONTH_TOTALS,
+        [],
+    ],
+)
+def test_a_total_shows_the_figures_that_no_table_has(totals):
+    report = check_sales("CD", *totals)
+
+    assert report.passed and report.has_doubts
+    assert report.warnings[_MISSING].examples == [
+        "'Data', column B, from B3: 4 numbers. The total 'Data!E3' has 63, and its "
+        "other parts add up to 52"
+    ]
+
+
+def test_a_total_shows_a_missing_row():
+    report = check_sales("BCD", cities=(3, 4, 6))
+
+    assert "'Data', row 7, from B7: 3 numbers." in report.render()
+
+
+@pytest.mark.parametrize("totals", [CITY_TOTALS, MONTH_TOTALS])
+def test_other_totals_do_not_look_like_missing_figures(totals):
+    assert not check_sales("BCD", *totals).warnings
+
+
+def test_the_file_has_totals_and_the_recipe_declares_none():
+    report = check_sales("BCD")
+
+    assert list(report.warnings) == [_UNDECLARED]
+    assert report.has_doubts
+    assert report.warnings[_UNDECLARED].examples[0] == (
+        "'Data!B2' is the sum of 2 numbers, from B3 to B4"
+    )
+    assert report.checks[CHECK_NAME].startswith("Not checked")
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        [["a", 1, 2, 4], ["b", 3, 5, 9]],
+        # One can be by chance.
+        [["a", 1, 2, 3], ["b", 3, 5, 9]],
+        # The same figure twice is not a total.
+        [["a", 5, "", 5], ["b", 7, "", 7]],
+    ],
+)
+def test_numbers_that_are_not_totals(rows):
+    report = check_sales("BC", rows=rows, cities=(1, 2))
+
+    assert list(report.warnings) == [_NONE] and not report.has_doubts
+
+
+def test_a_table_that_is_not_used_has_its_own_totals():
+    # Nothing says that those figures belong to the table of the recipe.
+    aside = [[*row, None, 1, 2, 3] for row in SALES]
+
+    assert _MISSING not in check_sales("BCD", rows=aside).warnings
+
+
+def test_many_numbers_without_totals_are_fast():
+    rows = [[(r * 7919 + c * 104729) % 9973 for c in range(40)] for r in range(1500)]
+    start = perf_counter()
+
+    check_sales("A", rows=rows, cities=(1,))
+
+    assert perf_counter() - start < 5

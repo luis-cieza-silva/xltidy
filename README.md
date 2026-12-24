@@ -176,10 +176,11 @@ Finally, it adds up the parts of each total that the recipe declares and compare
 
 - **Failed:** the parts do not add up. It shows the total, the sum and the difference, and never corrects the figures. If rounding explains the difference, it says which tolerance to use.
 - **Warned:** some parts have no number, such as `n.d.`, so the total cannot be verified; the recipe accepted a difference that rounding cannot explain, with the largest ones first; or the recipe declares no totals.
+- **Missing figures:** a total only adds up with a number that no table has, such as a month that the recipe discards as a copy. xltidy also looks for the totals that the recipe does not declare. This is a warning, and it says that some figures may be wrong.
 
 If anything fails, nothing is saved and the exit code is not zero. If nothing fails but it ends with `Some figures may be wrong`, the tables have accepted differences or numbers that may stand for missing data. Read those warnings before using the tables.
 
-**Known limits:** a value can cite the right cell under the wrong label, such as the figure of another region, and xltidy does not detect it, unless it makes a total fail. Totals only help if the recipe declares them.
+**Known limits:** a value can cite the right cell under the wrong label, such as the figure of another region, and xltidy does not detect it, unless it makes a total fail. xltidy finds undeclared totals only if they are next to their parts, in the same row or column.
 
 ### Saved files
 
@@ -254,7 +255,7 @@ Algunos archivos ponen un número como `-999999.999` donde falta una cifra. `ins
 
 También busca contenido que la receta dejó fuera. Cada celda con contenido debe estar en una tabla o descartada con un motivo. Si falta una fila, una nota o una hoja, falla y dice qué rangos son. Muestra cuántas celdas se descartaron por cada motivo y avisa si tienen números, salvo que estén declarados como totales. Lee los motivos: xltidy no juzga si son correctos.
 
-Por último, suma las partes de cada total que declara la receta y compara el resultado con el archivo. Si no cuadra, falla y muestra la diferencia, pero nunca corrige las cifras. Si a una parte le falta el número, como `n.d.`, avisa que no se puede verificar. También avisa si la receta no declara totales.
+Por último, suma las partes de cada total que declara la receta y compara el resultado con el archivo. Si no cuadra, falla y muestra la diferencia, pero nunca corrige las cifras. Si a una parte le falta el número, como `n.d.`, avisa que no se puede verificar. También avisa si la receta no declara totales. Además, busca por su cuenta los totales del archivo, y avisa que puede haber cifras equivocadas si uno solo cuadra con un número que no está en ninguna tabla, como un mes que la receta descartó como copia, o si la receta no declaró ninguno.
 
 Si algo falla, no se guarda nada. Si nada falla pero al final dice `Some figures may be wrong`, las tablas tienen diferencias aceptadas o números que pueden significar que falta el dato: lee esos avisos antes de usarlas.
 
@@ -262,7 +263,7 @@ El `.xlsx` tiene una hoja por tabla y, al final, la hoja "Generated with xltidy"
 
 Algunos archivos tienen letras dañadas por una conversión antigua, como `CA¥A` en lugar de `CAÑA`. La receta puede declarar la corrección con `Correction("¥", "Ñ")`, como se ve en [Damaged characters](#damaged-characters). `check` acepta solo ese cambio y avisa con el texto original y el corregido. Los caracteres dañados no pueden tener cifras, espacios ni letras de la A a la Z, y nada cambia junto a un número. Lee el aviso: xltidy no puede saber si una corrección es correcta. Todavía no sirven si un mismo símbolo, como `?`, reemplaza a varias letras distintas.
 
-**Límites conocidos:** xltidy no detecta un valor correcto puesto bajo la etiqueta equivocada, como la cifra de otra región, salvo que haga fallar un total. Los totales solo ayudan si la receta los declara.
+**Límites conocidos:** xltidy no detecta un valor correcto puesto bajo la etiqueta equivocada, como la cifra de otra región, salvo que haga fallar un total. xltidy encuentra los totales no declarados solo si están junto a sus partes, en la misma fila o columna.
 
 > **Aviso de seguridad:** las recetas son código escrito por un modelo de IA que leyó tu archivo. Por defecto se ejecutan sin aislamiento; `--docker` reduce el riesgo, pero no lo elimina. Revisa una receta antes de confiar en ella.
 

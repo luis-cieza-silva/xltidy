@@ -92,14 +92,14 @@ class Coverage:
 
 def check_coverage(book: Book, result: Result) -> Coverage:
     report = Report()
-    used = _group_by_sheet(
+    used = group_by_sheet(
         origin
         for table in result.tables
         for row in table.rows
         for value in row.values()
         for origin in value.origins
     )
-    totals = _group_by_sheet(total.total for total in result.totals)
+    totals = group_by_sheet(total.total for total in result.totals)
     names = {sheet.name for sheet in book.sheets}
     # Repeated discards say nothing new.
     discards: dict[str, dict[Discard, None]] = {name: {} for name in names}
@@ -194,7 +194,7 @@ def _is_number(cell: Cell) -> bool:
     return cell.type is CellType.NUMBER
 
 
-def _group_by_sheet(origins: Iterable[str]) -> dict[str, set[Position]]:
+def group_by_sheet(origins: Iterable[str]) -> dict[str, set[Position]]:
     """Return the cells of each sheet, without the names of sheets and files."""
     grouped: dict[str, set[Position]] = {}
     for origin in set(origins):
