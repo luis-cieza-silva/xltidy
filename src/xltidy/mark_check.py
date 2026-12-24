@@ -56,11 +56,10 @@ def check_marks(result: Result, read: Callable[[str], object]) -> Report:
                     if not _has_mark(row, origin, mark, read):
                         lost[name, origin] = None
         for name, origin in lost:
-            text, mark = quote(read(origin)), quote(marks[origin])
             report.warn(
                 _LOST,
                 f"Table {quote(table.name)}, column {quote(name)}: {quote(origin)} has "
-                f"{text}, and its rows do not have {mark}",
+                f"{quote(read(origin))}, and its rows do not have the mark",
             )
     return report
 

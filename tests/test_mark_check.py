@@ -80,14 +80,14 @@ def test_a_mark_that_the_rows_lose_warns_once():
     assert report.passed and not report.has_doubts
     assert report.warnings[_LOST].examples == [
         "Table 'sales', column 'month': 'Data!A1' has 'April P/', and its rows do not "
-        "have 'P'"
+        "have the mark"
     ]
 
 
 def test_a_figure_can_lose_its_mark_too():
     report = check({"sales": Value(1234, "Data!B1")})
 
-    assert "'1,234 (e)', and its rows do not have 'e'" in report.render()
+    assert "'1,234 (e)', and its rows do not have the mark" in report.render()
 
 
 @pytest.mark.parametrize(
