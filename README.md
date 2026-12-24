@@ -184,7 +184,7 @@ Finally, it adds up the parts of each total that the recipe declares and compare
 - **Warned:** some parts have no number, such as `n.d.`, so the total cannot be verified; the recipe accepted a difference that rounding cannot explain, with the largest ones first; or the recipe declares no totals.
 - **Missing figures:** a total only adds up with a number that no table has, such as a month that the recipe discards as a copy. xltidy also looks for the totals that the recipe does not declare. This is a warning, and it says that some figures may be wrong.
 
-It also says that some figures may be wrong if the columns of a table are periods, such as `sales_january` and `sales_february`, and the recipe discards their headers. Use one row for each period instead: then `check` compares the period with the file. It says the same if a label is a number that Excel hides, and the others of its column are texts: it may be a draft.
+It also says that some figures may be wrong if the columns of a table are periods, such as `sales_january` and `sales_february`, and the recipe discards their headers. Use one row for each period instead: then `check` compares the period with the file. It says the same if a label is a number that Excel hides, and the others of its column are texts or years: it may be a draft.
 
 If anything fails, nothing is saved and the exit code is not zero. If nothing fails but it ends with `Some figures may be wrong`, the tables have accepted differences, numbers that may stand for missing data, or figures of the file that may be missing. Read those warnings before using the tables.
 
@@ -271,7 +271,7 @@ También busca contenido que la receta dejó fuera. Cada celda con contenido deb
 
 Por último, suma las partes de cada total que declara la receta y compara el resultado con el archivo. Si no cuadra, falla y muestra la diferencia, pero nunca corrige las cifras. Si a una parte le falta el número, como `n.d.`, avisa que no se puede verificar. También avisa si la receta no declara totales. Además, busca por su cuenta los totales del archivo, y avisa que puede haber cifras equivocadas si uno solo cuadra con un número que no está en ninguna tabla, como un mes que la receta descartó como copia, o si la receta no declaró ninguno.
 
-También avisa que puede haber cifras equivocadas si las columnas de una tabla son periodos, como `ventas_enero` y `ventas_febrero`, y la receta descarta sus encabezados. Es mejor una fila por periodo: así `check` compara el periodo con el archivo. Lo mismo avisa si una etiqueta es un número oculto y las demás de su columna son textos, porque puede ser un borrador.
+También avisa que puede haber cifras equivocadas si las columnas de una tabla son periodos, como `ventas_enero` y `ventas_febrero`, y la receta descarta sus encabezados. Es mejor una fila por periodo: así `check` compara el periodo con el archivo. Lo mismo avisa si una etiqueta es un número oculto y las demás de su columna son textos o años, porque puede ser un borrador.
 
 Si algo falla, no se guarda nada. Si nada falla pero al final dice `Some figures may be wrong`, las tablas tienen diferencias aceptadas, números que pueden significar que falta el dato, o cifras del archivo que pueden faltar: lee esos avisos antes de usarlas.
 

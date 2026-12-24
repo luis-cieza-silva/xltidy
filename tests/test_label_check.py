@@ -85,6 +85,34 @@ def test_a_hidden_number_between_the_labels_is_a_doubt():
     ]
 
 
+def test_a_hidden_number_between_years_is_a_doubt_if_it_is_not_a_year():
+    header = ["City", 2021, 2022, "2023 (e)", 777]
+
+    report = check_draft(rows=[header, *DRAFT[1:]])
+
+    assert report.warnings[_HIDDEN_NUMBER].examples == [
+        "Table 'sales', column 'month': 'Data!E1' has 777"
+    ]
+
+
+def test_hidden_figures_are_not_labels_of_years():
+    # The visible figures could be years, and the hidden ones could not.
+    rows = [["City", "Jan", "Feb"], ["Lima", 1950, 2020], ["Ica", 7, 8]]
+    sheet = make_sheet(rows, hidden_rows={3})
+    table = [
+        {
+            "city": Value(rows[number - 1][0], f"Data!A{number}"),
+            "sales": Value(rows[number - 1][column], f"Data!{letter}{number}"),
+        }
+        for number in (2, 3)
+        for column, letter in ((1, "B"), (2, "C"))
+    ]
+
+    report = check_labels(make_book(sheet), Result([Table("sales", table)]))
+
+    assert not report.warnings
+
+
 @pytest.mark.parametrize(
     "options",
     [

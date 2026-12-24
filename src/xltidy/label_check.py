@@ -19,7 +19,8 @@ _PERIODS = (
 )
 _HIDDEN_NUMBER = (
     "These labels are numbers that Excel hides, and the others of their column are "
-    "texts. They may be a draft or a calculation. If they are not labels, discard them."
+    "texts or years. They may be a draft or a calculation. If they are not labels, "
+    "discard them."
 )
 _MAX_COLUMNS = 4
 
@@ -70,11 +71,13 @@ def _check_hidden_numbers(
     table: Table, sheets: dict[str, Sheet], report: Report
 ) -> None:
     """Warn about a number that is a label only because it is next to the labels."""
-    labels, has_figures = {}, False
+    labels: dict[str, list[Place]] = {}
+    has_figures = False
     for name in table.columns:
         # Whether each number is hidden.
         numbers: dict[Place, bool] = {}
         texts: set[Place] = set()
+        uses = 0
         for row in table.rows:
             places = list(_find_places(row[name]))
             if len(places) != 1 or places[0][0] not in sheets:
@@ -85,16 +88,35 @@ def _check_hidden_numbers(
                 numbers[sheet, position] = _is_hidden(sheets[sheet], position)
             elif cell and cell.type is CellType.TEXT:
                 texts.add((sheet, position))
+            uses += cell is not None
+        hidden = [place for place, is_hidden in numbers.items() if is_hidden]
+        visible = [
+            sheets[sheet].cells[position].value
+            for (sheet, position), is_hidden in numbers.items()
+            if not is_hidden
+        ]
+        if not visible and 0 < len(numbers) < len(texts):
+            labels[name] = hidden
+        # Next to a visible number, only what cannot be a year is strange. Labels are
+        # used by several rows, and figures by one.
+        elif (
+            visible
+            and all(map(is_period, visible))
+            and len(numbers | dict.fromkeys(texts)) < uses
+        ):
+            labels[name] = [
+                (sheet, position)
+                for sheet, position in hidden
+                if not is_period(sheets[sheet].cells[position].value)
+            ]
         # The figures can have some texts too, such as "n.d.".
-        has_figures |= len(numbers) > len(texts)
-        # With a visible number, numbers are normal there, as a year next to "2024 P/".
-        if 0 < len(numbers) < len(texts) and all(numbers.values()):
-            labels[name] = numbers
+        elif len(numbers) > len(texts):
+            has_figures = True
     # Without figures, the table can be a list of the hidden content.
     if not has_figures:
         return
-    for name, numbers in labels.items():
-        for sheet, (row, column) in sorted(numbers):
+    for name, places in labels.items():
+        for sheet, (row, column) in sorted(places):
             cell = sheets[sheet].cells[row, column]
             report.warn(
                 _HIDDEN_NUMBER,
