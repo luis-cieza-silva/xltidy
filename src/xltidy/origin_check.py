@@ -4,9 +4,11 @@ This runs outside the container: a recipe is not trusted to check itself. It can
 tell whether a value is under the right label, such as the figure of another region.
 """
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 
 from xltidy._conversions import Match, Source, find_match, is_blank, is_mark
+from xltidy._units import find_scale, find_scale_of_name, is_title_with_unit
 from xltidy.book import Book, CellType, Range, Sheet
 from xltidy.fillers import filler_origins
 from xltidy.report import Report, quote
@@ -33,6 +35,11 @@ _SAVED = (
     "Excel shows these numbers {}, and the table has them as they are saved. A unit "
     'such as "thousands" in the title may not apply. Check the unit.'
 )
+_WRONG_UNIT = (
+    "The unit is wrong. Excel shows these numbers {}, and the unit of the file is for "
+    "what it shows. The table has the numbers as they are saved, so take the scale out "
+    'of the unit: "dollars", and not "thousands of dollars".'
+)
 _SHOWN = (
     "The table has these numbers {}, as Excel shows them. Use the number that the file "
     "saves, with its own unit."
@@ -57,6 +64,8 @@ class _Place:
     row: int
     column: str
     value: Value
+    # The whole row, for the unit of the value.
+    values: Mapping[str, Value]
 
     def describe(self, detail: str) -> str:
         origins = ", ".join(self.value.origins[:3])
@@ -76,6 +85,7 @@ class _Column:
     ambiguous: list[tuple[_Place, str, str]] = field(default_factory=list)
     # With what Excel does to each number, such as "divided by 1,000".
     saved: list[tuple[_Place, str, str]] = field(default_factory=list)
+    wrong_unit: list[tuple[_Place, str, str]] = field(default_factory=list)
     shown: list[tuple[_Place, str, str]] = field(default_factory=list)
 
 
@@ -86,7 +96,7 @@ def check_origins(book: Book, result: Result) -> Report:
         for name in table.columns:
             column = _Column()
             for number, row in enumerate(table.rows, start=1):
-                place = _Place(table.name, number, name, row[name])
+                place = _Place(table.name, number, name, row[name], row)
                 _check_value(place, finder, column, report)
             _check_column(column, report)
     outcome = f"Passed: {result.count_values():,} values"
@@ -177,11 +187,37 @@ def _remember(match: Match, place: _Place, detail: str, column: _Column) -> None
         column.readings.add(match.reading)
     if match.scale == "saved":
         column.saved.append((place, detail, match.change))
+        if unit := _find_wrong_unit(place, match.divisor):
+            detail += f". Its unit is {unit}"
+            column.wrong_unit.append((place, detail, match.change))
     elif match.scale == "shown":
         column.shown.append((place, detail, match.change))
 
 
+def _find_wrong_unit(place: _Place, divisor: int) -> str | None:
+    """Return the text that gives to a saved number the unit of the one Excel shows.
+
+    Only if both have the same scale. With another one, xltidy cannot be sure.
+    """
+    if divisor == 1:
+        return None
+    if find_scale_of_name(place.column) == divisor:
+        return f"in the name of the column, {quote(place.column)}"
+    texts = [v for v in place.values.values() if isinstance(v.value, str) and v.value]
+    for text in texts:
+        # A title can be a label if another value takes the right unit from it.
+        if find_scale(text.value) == divisor and not any(
+            set(other.origins) & set(text.origins)
+            and is_title_with_unit(text.value, other.value)
+            for other in texts
+        ):
+            return quote(text.value)
+    return None
+
+
 def _check_column(column: _Column, report: Report) -> None:
+    for place, detail, change in column.wrong_unit:
+        report.fail(_WRONG_UNIT.format(change), place.describe(detail))
     for place, reading, detail in column.ambiguous:
         is_date = reading in ("day", "month")
         same, opposite = reading in column.readings, _OPPOSITE[reading]
@@ -194,6 +230,8 @@ def _check_column(column: _Column, report: Report) -> None:
             report.warn(message, place.describe(detail))
         else:
             report.fail(_CONTRADICTED, place.describe(detail))
+    if column.wrong_unit:
+        return  # The other messages about the unit would say less.
     if column.saved and column.shown:
         for place, detail, *_ in (column.saved[0], column.shown[0]):
             report.warn(_MIXED, place.describe(detail))

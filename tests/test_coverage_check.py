@@ -7,6 +7,7 @@ from typer.testing import CliRunner
 from xltidy.book import Book, Cell, CellType, Range, Sheet, Visibility
 from xltidy.cli import app
 from xltidy.coverage_check import (
+    _HIDDEN_DISCARDED,
     _HIDDEN_LEFT_OUT,
     _HIDDEN_USED,
     _NOTHING,
@@ -175,6 +176,74 @@ def test_hidden_content_can_be_discarded():
     assert coverage.report.passed
     # As with visible content, discarded numbers need a look.
     assert list(coverage.report.warnings) == [_NUMBERS]
+
+
+PERIODS = [
+    ["Region", "2023", "2024"],
+    ["Lima", 8, 10],
+    ["Cusco", 4, 5],
+    ["Total", 12, 15],
+]
+VISIBLE = ["Data!C1", "Data!A2", "Data!C2", "Data!A3", "Data!C3"]
+TOTALS = [Discard("Data", "A1", "header"), Discard("Data", "A4:C4", "total")]
+
+
+def test_discarding_a_hidden_period_is_a_doubt():
+    sheet = make_sheet(PERIODS, hidden_columns={2})
+    copy = Discard("Data", "B1:B3", "a copy")
+
+    report = check(sheet, used=VISIBLE, discarded=[*TOTALS, copy]).report
+
+    assert report.passed and report.has_doubts
+    assert report.warnings[_HIDDEN_DISCARDED].examples == [
+        "'Data', column B, from B1: 4 cells, similar to the visible table next to it, "
+        "discarded as 'a copy', 'total'"
+    ]
+    # The rest of the discarded numbers keep the usual warning.
+    assert report.warnings[_NUMBERS].examples == ["'Data', C4: 15"]
+
+
+def test_discarding_a_hidden_row_is_a_doubt():
+    sheet = make_sheet(PERIODS, hidden_rows={3})
+    used = ["Data!B1", "Data!C1", "Data!A2", "Data!B2", "Data!C2"]
+    row = Discard("Data", "A3:C3", "a draft")
+
+    report = check(sheet, used=used, discarded=[*TOTALS, row]).report
+
+    assert "row 3, from B3: 2 cells" in examples(report.warnings)[0]
+    assert report.has_doubts
+
+
+def test_the_totals_of_a_hidden_period_in_the_table_are_no_doubt():
+    sheet = make_sheet(PERIODS, hidden_columns={2})
+    used = [*VISIBLE, "Data!B1", "Data!B2", "Data!B3"]
+
+    report = check(sheet, used=used, discarded=TOTALS).report
+
+    assert _HIDDEN_DISCARDED not in report.warnings and not report.has_doubts
+
+
+@pytest.mark.parametrize(
+    ("rows", "used"),
+    [
+        # Its numbers are in other rows.
+        ([["", "", 1], ["", "", 2], ["", 9, ""], ["", 8, ""]], ["Data!C1", "Data!C2"]),
+        # It is similar to other calculations, which are not in the tables.
+        ([["", 5, 1, 7], ["", 6, 2, 8]], ["Data!D1", "Data!D2"]),
+        # A column of a template that nobody filled.
+        ([["", 0, 1], ["", 0, 2]], ["Data!C1", "Data!C2"]),
+    ],
+)
+def test_hidden_numbers_that_are_no_doubt(rows, used):
+    sheet = make_sheet(rows, hidden_columns={2})
+    discarded = [Discard("Data", "B1:B4", "a draft")]
+    if len(rows[0]) == 4:
+        discarded.append(Discard("Data", "C1:C2", "a draft"))
+
+    report = check(sheet, used=used, discarded=discarded).report
+
+    assert report.passed and not report.has_doubts
+    assert _NUMBERS in report.warnings
 
 
 def test_visible_and_hidden_content_left_out_are_told_apart():
