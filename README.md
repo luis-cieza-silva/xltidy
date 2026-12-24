@@ -39,6 +39,10 @@ xltidy check report.xlsx --recipe recipe.py --ai
 
 It prints exact values and every detail in plain text, including the format of each cell. The summary of `inspect` has a size limit, so it fits in the context of the agent. For programs, `inspect` also has `--json`.
 
+## Use it with an AI agent
+
+Give your agent the Excel file and [AGENT_GUIDE.md](AGENT_GUIDE.md), and ask it to follow the guide. It explains how to inspect the file, write a recipe, check it and fix it, and when to stop and ask you. It works with any agent that can read files and run commands. Review its doubts and some figures: `check` cannot tell if a figure is under the wrong label.
+
 ## Recipes
 
 A recipe is a Python file with one function that turns one kind of Excel file into tables, without AI. For a sheet like this:
@@ -228,6 +232,10 @@ xltidy lee archivos `.xlsx` y `.xls`. Si el archivo es `.xlsm`, `.xlsb` u `.ods`
 Todos los comandos muestran por defecto una vista para personas, que acorta textos y redondea números largos. Un agente de IA debe agregar `--ai`, que muestra los valores exactos y todos los detalles en texto simple. `inspect` también tiene `--json`, para programas.
 
 Si una hoja tiene un área de impresión, `inspect` toma esas filas de sus columnas y dice cuánto contenido queda fuera: cálculos auxiliares, notas o datos, como los años más recientes, si nadie actualizó el área. Si hay contenido justo al lado, `inspect` avisa en qué columnas puede continuar la tabla. Para verlas usa `--range`, porque solo se muestran las primeras celdas de cada fila. El área es solo una pista: la receta igual debe usar o descartar todo. Las recetas pueden leerla con `sheet.print_areas`.
+
+### Usarlo con un agente de IA
+
+Dale a tu agente el Excel y [AGENT_GUIDE.md](AGENT_GUIDE.md), y pídele que siga la guía, que está en inglés. Explica cómo inspeccionar el archivo, escribir una receta, comprobarla y corregirla, y cuándo detenerse a preguntarte. Sirve para cualquier agente que pueda leer archivos y ejecutar comandos. Revisa sus dudas y algunas cifras: `check` no puede saber si una cifra está bajo la etiqueta equivocada.
 
 ### Recetas
 
