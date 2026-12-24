@@ -9,6 +9,7 @@ from dataclasses import dataclass, field, replace
 from xltidy._conversions import Match, Source, find_match, is_blank, is_mark
 from xltidy.book import Book, CellType, Range, Sheet
 from xltidy.fillers import filler_origins
+from xltidy.mark_check import check_marks
 from xltidy.report import Report, quote
 from xltidy.result import FILE_ORIGIN, SHEET_ORIGIN, Correction, Result, Value
 
@@ -89,6 +90,9 @@ def check_origins(book: Book, result: Result) -> Report:
                 place = _Place(table.name, number, name, row[name])
                 _check_value(place, finder, column, report)
             _check_column(column, report)
+    if report.passed:
+        # A value that is not in its cells says nothing about their marks.
+        report.add(check_marks(result, lambda o: finder.find(o)[0].content))
     outcome = f"Passed: {result.count_values():,} values"
     report.checks[CHECK_NAME] = outcome if report.passed else "Failed"
     return report
