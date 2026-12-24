@@ -44,8 +44,16 @@ class Value:
     origins: tuple[str, ...]
 
     def __init__(self, value: CellValue, origins: Origin | Iterable[Origin]):
+        if isinstance(value, Value):
+            raise InvalidResultError(
+                f"{value!r} is already a Value, and has its origin. Use it without "
+                "another Value, or take its .value."
+            )
         if not isinstance(value, CellValue):
-            raise InvalidResultError(f"{value!r} is not a type that a table can have.")
+            hint = " Use cell.value." if hasattr(value, "origin") else ""
+            raise InvalidResultError(
+                f"{value!r} is not a type that a table can have.{hint}"
+            )
         if isinstance(value, float) and not math.isfinite(value):
             raise InvalidResultError(f"{value!r} is not a number that can be saved.")
         cleaned = _clean_origins(origins)
@@ -70,7 +78,11 @@ class Table:
     def __post_init__(self):
         _require_text(self.name, "The name of a table")
         if not self.rows:
-            raise InvalidResultError(f"Table {self.name!r} has no rows.")
+            raise InvalidResultError(
+                f"Table {self.name!r} has no rows. The recipe created it with an empty "
+                "list, so its searches found nothing. Print what each one finds to see "
+                "which one fails."
+            )
         columns = self.columns
         if not columns:
             raise InvalidResultError(f"Table {self.name!r} has no columns.")
@@ -83,7 +95,8 @@ class Table:
                 different = ", ".join(sorted(map(repr, row.keys() ^ set(columns))))
                 raise InvalidResultError(
                     f"Row {number} of table {self.name!r} does not have the same "
-                    f"columns as the first one: {different}."
+                    f"columns as the first one: {different}. If a row has nothing "
+                    "there, use Value(None, origin) with its empty cell."
                 )
             for column in columns:
                 if not isinstance(row[column], Value):
@@ -142,7 +155,10 @@ class Total:
             raise InvalidResultError("A total must be one cell.")
         cleaned = _clean_origins(parts, cells_only=True, allow_ranges=True)
         if not cleaned:
-            raise InvalidResultError(f"The total {totals[0]} has no parts.")
+            raise InvalidResultError(
+                f"The total {totals[0]} has no parts. The recipe gave an empty list. "
+                "Give the cells that add up to it, or do not declare it."
+            )
         is_number = isinstance(tolerance, int | float) and not isinstance(
             tolerance, bool
         )
@@ -216,7 +232,11 @@ class Result:
         for table in self.tables:
             # Excel and some file systems do not tell capital letters apart.
             if table.name.casefold() in names:
-                raise InvalidResultError(f"Two tables have the name {table.name!r}.")
+                raise InvalidResultError(
+                    f"Two tables have the name {table.name!r}. If they are parts of "
+                    "the same table, such as one for each sheet, put all their rows "
+                    "in one, with a column that tells them apart."
+                )
             names.add(table.name.casefold())
         wrong = [correction.wrong for correction in self.corrections]
         if len(set(wrong)) != len(wrong):
@@ -327,6 +347,7 @@ def _decode(value: Any) -> CellValue:
     return readers[kind].fromisoformat(content)
 
 
+_BAD_ORIGIN = "{!r} is not an origin such as Table 1!C7."
 _NO_CELL = (
     "None is not an origin such as Table 1!C7. sheet.cell gives None if the cell is "
     "empty, or if it is hidden and the recipe does not use book.with_hidden()."
@@ -344,14 +365,14 @@ def _clean_origins(
     if origins is None:
         raise InvalidResultError(_NO_CELL)
     if not isinstance(origins, Iterable):
-        raise InvalidResultError(f"{origins!r} is not an origin such as Table 1!C7.")
+        raise InvalidResultError(_describe_origin(origins))
     cleaned = []
     for origin in origins:
         text = getattr(origin, "origin", origin)
         if text is None:
             raise InvalidResultError(_NO_CELL)
         if not isinstance(text, str):
-            raise InvalidResultError(f"{text!r} is not an origin such as Table 1!C7.")
+            raise InvalidResultError(_describe_origin(text))
         for prefix in (SHEET_ORIGIN, FILE_ORIGIN):
             if text.startswith(prefix):
                 if cells_only or text == prefix:
@@ -360,9 +381,7 @@ def _clean_origins(
         else:
             sheet, _, cells = text.rpartition("!")
             if not sheet:
-                raise InvalidResultError(
-                    f"{text!r} is not an origin such as Table 1!C7."
-                )
+                raise InvalidResultError(_describe_origin(text))
             _check_range(cells)
             if ":" in cells and not allow_ranges:
                 raise InvalidResultError(f"{text!r} must be one cell, not a range.")
@@ -370,11 +389,48 @@ def _clean_origins(
     return tuple(cleaned)
 
 
+def _describe_origin(origin: Any) -> str:
+    """Say what is wrong with something that is not an origin, and what to use."""
+    message = _BAD_ORIGIN.format(origin)
+    if isinstance(origin, Value):
+        return f"{message} It is a Value: use the cell, or its .origins."
+    if not isinstance(origin, str):
+        return message
+    if _CELLS.fullmatch(origin):
+        return (
+            f"{message} The name of the sheet is missing. Use the cell itself, or "
+            f'f"{{sheet.name}}!{origin}".'
+        )
+    return f"{message} For the name of a sheet, use sheet.name_origin."
+
+
+_CELLS = re.compile(r"[A-Z]{1,3}[0-9]+(?::[A-Z]{1,3}[0-9]+)?")
+_LINES = re.compile(r"(?P<columns>[A-Z]{1,3}:[A-Z]{1,3})|(?P<rows>[0-9]+:[0-9]+)")
+
+
 def _check_range(text: str) -> None:
     try:
         Range.parse(text)
     except (ValueError, TypeError) as error:
-        raise InvalidResultError(str(error)) from error
+        hint = _describe_range(text) if isinstance(text, str) else ""
+        raise InvalidResultError(f"{error}{hint}") from error
+
+
+def _describe_range(text: str) -> str:
+    """Say how to correct a range that cannot be read."""
+    first, _, last = text.partition(":")
+    if last and _CELLS.fullmatch(text):
+        return " Write first the top left cell, and then the bottom right one."
+    if "!" in text:
+        cells = text.rpartition("!")[2]
+        return f" The sheet goes apart. Use only {cells!r}, as in cell.coordinate."
+    if _LINES.fullmatch(text):
+        return " Whole rows or columns need both ends, such as A1:A40."
+    if first.isdigit() or last.isdigit():
+        return " It needs the letter of the column. Use cell.coordinate, such as B5."
+    if re.match(r"[A-Z]{4,}[0-9]", text):
+        return " Give only the first and the last column, such as A4:F4."
+    return ""
 
 
 def _require_text(text: Any, what: str) -> None:
