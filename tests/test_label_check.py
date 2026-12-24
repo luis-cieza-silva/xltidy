@@ -1,7 +1,7 @@
 import pytest
 
 from xltidy._dates import is_period
-from xltidy.label_check import _PERIODS, check_labels
+from xltidy.label_check import _HIDDEN_NUMBER, _PERIODS, check_labels
 from xltidy.recipe import Result, Table, Value
 
 from .test_coverage_check import make_sheet
@@ -51,6 +51,55 @@ def test_periods_as_columns_are_a_doubt(sheets):
 )
 def test_other_columns_are_right(columns, header):
     assert not check(SALES, columns, header=header).warnings
+
+
+DRAFT = [
+    ["City", "Jan", "Feb", "Mar", 123456],
+    ["Lima", 10, "n.d.", 30],
+    ["Ica", 5, 6, 7],
+]
+
+
+def check_draft(letters="BCDE", hidden=(5,), rows=DRAFT, with_figures=True):
+    sheet = make_sheet(rows, hidden_columns=set(hidden))
+    table = []
+    for number in (2, 3):
+        for letter in letters:
+            index = "ABCDE".index(letter)
+            row = {"city": Value(rows[number - 1][0], f"Data!A{number}")}
+            row["month"] = Value(rows[0][index], f"Data!{letter}1")
+            if with_figures:
+                line = rows[number - 1]
+                figure = line[index] if index < len(line) else None
+                row["sales"] = Value(figure, f"Data!{letter}{number}")
+            table.append(row)
+    return check_labels(make_book(sheet), Result([Table("sales", table)]))
+
+
+def test_a_hidden_number_between_the_labels_is_a_doubt():
+    report = check_draft()
+
+    assert report.has_doubts
+    assert report.warnings[_HIDDEN_NUMBER].examples == [
+        "Table 'sales', column 'month': 'Data!E1' has 123456"
+    ]
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"letters": "BCD"},
+        # Excel shows it, so it can be a label.
+        {"hidden": ()},
+        # A list of what the file hides.
+        {"with_figures": False},
+        # The other labels are numbers too.
+        {"rows": [["City", 2021, 2022, 2023, 2020], *DRAFT[1:]]},
+        {"rows": [["City", 2021, "2022 P/", "2023 P/", 2020], *DRAFT[1:]]},
+    ],
+)
+def test_numbers_that_can_be_labels(options):
+    assert _HIDDEN_NUMBER not in check_draft(**options).warnings
 
 
 @pytest.mark.parametrize(

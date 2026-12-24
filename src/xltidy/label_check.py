@@ -7,7 +7,7 @@ in the name of a column, because nothing says which cell it came from.
 from collections.abc import Iterator
 
 from xltidy._dates import is_period
-from xltidy.book import Book, CellType, CellValue, Range, Sheet
+from xltidy.book import Book, CellType, CellValue, Range, Sheet, Visibility
 from xltidy.coverage_check import Position
 from xltidy.report import Report, quote
 from xltidy.result import FILE_ORIGIN, SHEET_ORIGIN, Result, Table, Value
@@ -16,6 +16,10 @@ _PERIODS = (
     "These columns are periods, such as one for each month, and the recipe discards "
     "their headers. Nothing compares the name of a column with the file. Use one row "
     "for each period, with a column that cites its header."
+)
+_HIDDEN_NUMBER = (
+    "These labels are numbers that Excel hides, and the others of their column are "
+    "texts. They may be a draft or a calculation. If they are not labels, discard them."
 )
 _MAX_COLUMNS = 4
 
@@ -34,6 +38,7 @@ def check_labels(book: Book, result: Result) -> Report:
     }
     for table in result.tables:
         _check_periods(table, sheets, used, report)
+        _check_hidden_numbers(table, sheets, report)
     return report
 
 
@@ -59,6 +64,48 @@ def _check_periods(
         shown.append(f"{len(contents) - _MAX_COLUMNS:,} more")
     text = f"Table {quote(table.name)}: {', '.join(shown)}"
     report.warn(_PERIODS, text, is_doubtful=True)
+
+
+def _check_hidden_numbers(
+    table: Table, sheets: dict[str, Sheet], report: Report
+) -> None:
+    """Warn about a number that is a label only because it is next to the labels."""
+    labels, has_figures = {}, False
+    for name in table.columns:
+        # Whether each number is hidden.
+        numbers: dict[Place, bool] = {}
+        texts: set[Place] = set()
+        for row in table.rows:
+            places = list(_find_places(row[name]))
+            if len(places) != 1 or places[0][0] not in sheets:
+                continue
+            [(sheet, position)] = places
+            cell = sheets[sheet].cells.get(position)
+            if cell and cell.type is CellType.NUMBER:
+                numbers[sheet, position] = _is_hidden(sheets[sheet], position)
+            elif cell and cell.type is CellType.TEXT:
+                texts.add((sheet, position))
+        # The figures can have some texts too, such as "n.d.".
+        has_figures |= len(numbers) > len(texts)
+        # With a visible number, numbers are normal there, as a year next to "2024 P/".
+        if 0 < len(numbers) < len(texts) and all(numbers.values()):
+            labels[name] = numbers
+    # Without figures, the table can be a list of the hidden content.
+    if not has_figures:
+        return
+    for name, numbers in labels.items():
+        for sheet, (row, column) in sorted(numbers):
+            cell = sheets[sheet].cells[row, column]
+            report.warn(
+                _HIDDEN_NUMBER,
+                f"Table {quote(table.name)}, column {quote(name)}: "
+                f"{quote(f'{sheet}!{cell.coordinate}')} has {quote(cell.value)}",
+                is_doubtful=True,
+            )
+
+
+def _is_hidden(sheet: Sheet, position: Position) -> bool:
+    return sheet.visibility is not Visibility.VISIBLE or sheet.hides(*position)
 
 
 def _find_header(table: Table, name: str, sheets: dict[str, Sheet]) -> Place | None:
