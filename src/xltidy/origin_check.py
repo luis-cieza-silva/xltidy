@@ -49,6 +49,11 @@ _SHOWN = (
     "The table has these numbers {}, as Excel shows them. Use the number that the file "
     "saves, with its own unit."
 )
+_LOST_SCALE = (
+    "The unit is wrong. The table has these numbers {}, as Excel shows them, but its "
+    'unit does not say "thousands", or the scale that the file has. Use the number '
+    "that the file saves, with that unit."
+)
 _CORRECTED = (
     "The recipe corrects damaged characters in these texts. Check that they are right."
 )
@@ -91,6 +96,7 @@ class _Column:
     # With what Excel does to each number, such as "divided by 1,000".
     saved: list[tuple[_Place, str, str]] = field(default_factory=list)
     wrong_unit: list[tuple[_Place, str, str]] = field(default_factory=list)
+    lost_scale: list[tuple[_Place, str, str]] = field(default_factory=list)
     # How many of the saved ones say their unit, without the scale of the file.
     with_unit: int = 0
     shown: list[tuple[_Place, str, str]] = field(default_factory=list)
@@ -203,12 +209,19 @@ def _remember(
             column.with_unit += 1
     elif match.scale == "shown":
         column.shown.append((place, detail, match.change))
+        if (
+            not _find_wrong_unit(place, match.divisor)
+            and find_scale_of_name(place.table) != match.divisor
+            and _has_right_unit(place, match.divisor, finder)
+        ):
+            column.lost_scale.append((place, detail, match.change))
 
 
 def _find_wrong_unit(place: _Place, divisor: int) -> str | None:
-    """Return the text that gives to a saved number the unit of the one Excel shows.
+    """Return the text that gives to a number the unit of the one that Excel shows.
 
-    Only if both have the same scale. With another one, xltidy cannot be sure.
+    That unit is wrong for the number that the file saves. Both must have the same
+    scale: with another one, xltidy cannot be sure.
     """
     if divisor == 1:
         return None
@@ -228,6 +241,8 @@ def _find_wrong_unit(place: _Place, divisor: int) -> str | None:
 
 def _has_right_unit(place: _Place, divisor: int, finder: "_Finder") -> bool:
     """Tell whether the unit of the table is the one of the file without its scale.
+
+    It is right for a saved number, and wrong for the one that Excel shows.
 
     It can be a text of the row, or in the name of the column, as in `sales_soles`.
     """
@@ -266,7 +281,9 @@ def _check_column(column: _Column, report: Report) -> None:
             report.warn(message, place.describe(detail))
         else:
             report.fail(_CONTRADICTED, place.describe(detail))
-    if column.wrong_unit:
+    for place, detail, change in column.lost_scale:
+        report.fail(_LOST_SCALE.format(change), place.describe(detail))
+    if column.wrong_unit or column.lost_scale:
         return  # The other messages about the unit would say less.
     if column.saved and column.shown:
         for place, detail, *_ in (column.saved[0], column.shown[0]):

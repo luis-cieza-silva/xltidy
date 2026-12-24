@@ -121,7 +121,8 @@ def _match_number(value: int | float, source: Source) -> Match | None:
             zeros = _apply_zeros(content, source.number_format)
             scale = "saved" if is_scaled else None
             return Match(scale, change, divisor, lost_zeros=zeros is not None)
-        return Match("shown", change) if _is_same_number(value, shown) else None
+        is_shown = _is_same_number(value, shown)
+        return Match("shown", change, divisor) if is_shown else None
     if not isinstance(content, str):
         return None
     found = None

@@ -359,6 +359,39 @@ def test_the_name_of_the_column_can_say_the_right_unit(name, is_right):
     assert bool(check_origins(book, Result([table])).warnings) != is_right
 
 
+def check_shown(name="sales", table="t", **labels):
+    """Check the number that Excel shows, 290, when the file saves 290,000."""
+    book = make_book({"A1": "(Miles de soles)", "B2": 290000}, {"B2": "#,##0,"})
+    row = {key: Value(text, "Data!A1") for key, text in labels.items()}
+    row[name] = Value(290, "Data!B2")
+    return check_origins(book, Result([Table(table, [row])]))
+
+
+@pytest.mark.parametrize("options", [{"unit": "soles"}, {"name": "sales_soles"}])
+def test_a_number_as_excel_shows_it_without_its_scale_fails(options):
+    report = check_shown(**options)
+
+    assert not report.passed and not report.warnings
+    assert "these numbers divided by 1,000, as Excel shows them, but" in report.render()
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"unit": "Miles de soles"},
+        {"name": "sales_miles_soles"},
+        {"name": "soles", "table": "sales_in_thousands"},
+        # Nothing says the unit.
+        {},
+    ],
+)
+def test_a_number_as_excel_shows_it_only_warns_if_it_can_be_right(options):
+    report = check_shown(**options)
+
+    assert report.passed
+    assert "Use the number that the file saves, with its own unit" in report.render()
+
+
 def test_a_unit_that_applies_to_the_saved_number_is_right():
     report = check_unit("#,##0", unit="Thousands of US$")
 
