@@ -14,7 +14,7 @@ from itertools import groupby
 from xltidy._conversions import is_blank
 from xltidy._shared import is_invisible
 from xltidy.book import Book, Cell, CellType, Range, Sheet, Visibility
-from xltidy.hidden import find_hidden
+from xltidy.hidden import HiddenBlock, find_hidden, group_hidden
 from xltidy.report import Report, quote
 from xltidy.result import FILE_ORIGIN, SHEET_ORIGIN, Discard, Result
 
@@ -30,6 +30,10 @@ _NO_SHEET = "The recipe discards something in a sheet that is not in the file."
 
 _NOTHING = "The recipe discards cells that have no content."
 _NUMBERS = "The recipe discards numbers. Check the reason."
+_HIDDEN_DISCARDED = (
+    "The recipe discards hidden numbers that are similar to the visible table next to "
+    "them. They may be other periods of the same table. If they are, include them."
+)
 _HIDDEN_USED = "The tables have content that Excel hides. A column marks its rows."
 
 _INVISIBLE_USED = (
@@ -150,12 +154,14 @@ def _check_sheet(
     used = used & content
 
     discarded: set[Position] = set()
+    reason_of: dict[Position, str] = {}
     for discard in discards:
         found = _find_inside(Range.parse(discard.cells), content)
         if not found:
             report.warn(_NOTHING, f"{quote(sheet.name)}, {discard.cells}")
         if new := found - discarded - used:
             reasons[discard.reason] += len(new)
+            reason_of |= dict.fromkeys(new, discard.reason)
         discarded |= found
 
     def tell(add, message: str, positions: set[Position]) -> None:
@@ -167,6 +173,17 @@ def _check_sheet(
     tell(report.fail, _LEFT_OUT, left_out - hidden)
     for hidden_block in find_hidden(sheet, left_out & hidden):
         report.fail(_HIDDEN_LEFT_OUT, f"{quote(sheet.name)}, {hidden_block.describe()}")
+    for block, positions in _find_discarded_tables(sheet, numbers & hidden, used):
+        given = sorted({reason_of[position] for position in positions})
+        report.warn(
+            _HIDDEN_DISCARDED,
+            f"{quote(sheet.name)}, {block.describe()}, discarded as "
+            + ", ".join(quote(reason) for reason in given[:3])
+            + (", ..." if len(given) > 3 else ""),
+            is_doubtful=True,
+        )
+        # They already have a warning.
+        numbers -= positions
     tell(report.fail, _BOTH, used & discarded)
     tell(report.warn, _NUMBERS, numbers)
     if shown := used & hidden:
@@ -182,6 +199,28 @@ def _check_sheet(
         left_out=len(left_out),
         hidden=len(hidden),
     )
+
+
+def _find_discarded_tables(
+    sheet: Sheet, numbers: set[Position], used: set[Position]
+) -> list[tuple[HiddenBlock, set[Position]]]:
+    """Return the hidden numbers that no table uses, next to similar ones that are."""
+
+    def get_line(position: Position) -> tuple[str, int]:
+        row, column = position
+        if column in sheet.hidden_columns:
+            return "column", column
+        return "row", row
+
+    # A line with some numbers in a table is not left out: the others are subtotals.
+    in_tables = {get_line(p) for p in used if _is_number(sheet.cells[p])}
+    left = [position for position in numbers if get_line(position) not in in_tables]
+    return [
+        (block, positions)
+        for block, positions in group_hidden(sheet, left, used)
+        # Only zeros is what an unused column of a template has.
+        if block.looks_like_table and any(sheet.cells[p].value != 0 for p in positions)
+    ]
 
 
 def _count_cells(count: int) -> str:

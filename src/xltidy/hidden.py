@@ -41,6 +41,19 @@ def find_hidden(
     sheet: Sheet, only: Iterable[Position] | None = None
 ) -> list[HiddenBlock]:
     """Return the hidden blocks with content, or with the content in `only`."""
+    return [block for block, _ in group_hidden(sheet, only)]
+
+
+def group_hidden(
+    sheet: Sheet,
+    only: Iterable[Position] | None = None,
+    table: set[Position] | None = None,
+) -> list[tuple[HiddenBlock, set[Position]]]:
+    """Return the hidden blocks, each with its cells.
+
+    With `table`, a block is only compared with the visible lines that have a number
+    in those cells.
+    """
     is_hidden_sheet = sheet.visibility is not Visibility.VISIBLE
     if only is None:
         only = (
@@ -52,7 +65,8 @@ def find_hidden(
     if not positions:
         return []
     if is_hidden_sheet:
-        return [HiddenBlock("the whole sheet", len(positions), _name(*min(positions)))]
+        first = _name(*min(positions))
+        return [(HiddenBlock("the whole sheet", len(positions), first), positions)]
 
     # A cell in a hidden row and a hidden column counts only with the column.
     in_columns = {p for p in positions if p[1] in sheet.hidden_columns}
@@ -62,6 +76,12 @@ def find_hidden(
     by_row = _group(
         (column, row) for row, column in numbers if column not in sheet.hidden_columns
     )
+    if table is not None:
+        used = table.intersection(numbers)
+        lines = {column for _, column in used} | sheet.hidden_columns
+        by_column = {line: by_column[line] for line in lines & by_column.keys()}
+        lines = {row for row, _ in used} | sheet.hidden_rows
+        by_row = {line: by_row[line] for line in lines & by_row.keys()}
     return [
         *_find_blocks(
             _group(in_columns),
@@ -92,13 +112,13 @@ def _find_blocks(
     numbers: dict[int, set[int]],
     kind: str,
     name: Callable[[int], str],
-) -> list[HiddenBlock]:
+) -> list[tuple[HiddenBlock, set[Position]]]:
     """Group consecutive hidden lines, which are all rows or all columns."""
     blocks = []
     for first, last in join_consecutive(hidden):
         lines = range(first, last + 1)
-        cells = sum(len(content.get(line, ())) for line in lines)
-        if not cells:
+        places = [(place, line) for line in lines for place in content.get(line, ())]
+        if not places:
             continue
         # The numbers of all the lines together: the oldest years can have fewer.
         inside = set().union(*(numbers.get(line, ()) for line in lines))
@@ -108,11 +128,12 @@ def _find_blocks(
         where = f"{kind} {name(first)}"
         if first != last:
             where = f"{kind}s {name(first)}:{name(last)}"
-        place, line = min(
-            (place, line) for line in lines for place in content.get(line, ())
-        )
+        place, line = min(places)
         first_cell = _name(place, line) if kind == "column" else _name(line, place)
-        blocks.append(HiddenBlock(where, cells, first_cell, continues))
+        block = HiddenBlock(where, len(places), first_cell, continues)
+        if kind == "row":
+            places = [(row, column) for column, row in places]
+        blocks.append((block, set(places)))
     return blocks
 
 
