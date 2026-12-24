@@ -327,6 +327,12 @@ def _decode(value: Any) -> CellValue:
     return readers[kind].fromisoformat(content)
 
 
+_NO_CELL = (
+    "None is not an origin such as Table 1!C7. sheet.cell gives None if the cell is "
+    "empty, or if it is hidden and the recipe does not use book.with_hidden()."
+)
+
+
 def _clean_origins(
     origins: Origin | Iterable[Origin],
     *,
@@ -335,11 +341,15 @@ def _clean_origins(
 ) -> tuple[str, ...]:
     if isinstance(origins, str) or hasattr(origins, "origin"):
         origins = [origins]
+    if origins is None:
+        raise InvalidResultError(_NO_CELL)
     if not isinstance(origins, Iterable):
         raise InvalidResultError(f"{origins!r} is not an origin such as Table 1!C7.")
     cleaned = []
     for origin in origins:
         text = getattr(origin, "origin", origin)
+        if text is None:
+            raise InvalidResultError(_NO_CELL)
         if not isinstance(text, str):
             raise InvalidResultError(f"{text!r} is not an origin such as Table 1!C7.")
         for prefix in (SHEET_ORIGIN, FILE_ORIGIN):
