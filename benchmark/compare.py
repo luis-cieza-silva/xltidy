@@ -397,6 +397,14 @@ def _compare_labels(
                 f"{name} {quote(label.value)} is written as {texts}.",
             )
             continue
+        # Also in a text that is already another label, as a mark in "April P/".
+        inside = [text.value for text in found if _is_inside(label, text)]
+        if inside:
+            problems[name] = (
+                Outcome.REVIEW,
+                f"{name} {quote(label.value)} is inside {quote(inside[0])}.",
+            )
+            continue
         other = [found[i].value for i in unused if found[i].key in known[name]]
         if other:
             text = f"{name} is {quote(label.value)}, and the result has "
@@ -413,6 +421,16 @@ def _compare_labels(
                 text = f"{name} is empty, and the result has "
                 problems[name] = Outcome.WRONG_LABEL, text + quote(found[index].value)
     return problems, places
+
+
+def _is_inside(label: _Label, text: _Label) -> bool:
+    """Tell whether a text from the same cells has the whole words of a label."""
+    if not label.contents or not label.contents <= text.contents:
+        return False
+    words, wanted = (
+        " ".join(_make_key(word) for word in part.key.split()) for part in (text, label)
+    )
+    return f" {wanted} " in f" {words} "
 
 
 def _join(found: list[_Label], indexes: Iterable[int]) -> frozenset[str]:
