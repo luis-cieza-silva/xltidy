@@ -1,0 +1,44 @@
+"""Find in a text whether its figures are in thousands, millions or billions."""
+
+import re
+from functools import cache
+
+# The largest go first, because "miles de millones" also has the words of the others.
+_WORDS = {
+    10**9: r"thousand millions?|billions?|miles de millones|mil millones"
+    r"|mil milh(?:ões|oes)|bilh(?:ão|ões|ao|oes)|milliards?|milliarden",
+    10**6: r"millions?|millones|milh(?:ão|ões|ao|oes)|millionen",
+    10**3: r"thousands?|miles de|en miles|milhares|milliers|tausend",
+}
+# In English, "miles" is a distance, so alone it says nothing. Next to a currency, as
+# in "Miles US$", "S/ miles" or "R$ mil", it is a unit.
+_CURRENCY = r"[A-Z]{0,3}[$€£/]"
+_THOUSANDS = (
+    rf"(?i:miles) (?:{_CURRENCY}|[A-Z]{{3}}(?!\w))|{_CURRENCY} ?(?i:mil|miles)(?!\w)"
+)
+# "Per thousand people" is a rate, and not the unit of a large figure.
+_SCALES = {
+    scale: re.compile(rf"(?i:(?<!\w)(?<!per )(?:{words})(?!\w))")
+    for scale, words in _WORDS.items()
+} | {-(10**3): re.compile(rf"(?<!\w)(?:{_THOUSANDS})")}
+
+
+@cache
+def find_scale(text: str) -> int | None:
+    """Return 1000 for "Thousands of dollars", or None if there is not only one."""
+    text = " ".join(text.split())
+    found = set()
+    for scale, pattern in _SCALES.items():
+        text, count = pattern.subn("|", text)
+        if count:
+            found.add(abs(scale))
+    return found.pop() if len(found) == 1 else None
+
+
+@cache
+def find_scale_of_name(name: str) -> int | None:
+    """Do the same for the name of a column, such as `value_thousands_usd`."""
+    text = name.replace("_", " ")
+    # A distance ends there, as in `distance_miles`, or goes on with "per".
+    text = re.sub(r"(?i)(?<!\w)miles (?!de |per )(?=\w)", "miles de ", text)
+    return find_scale(text)

@@ -291,6 +291,53 @@ def test_units_that_excel_shows_differently():
     assert "mixes numbers" in mixed.render()
 
 
+def check_unit(number_format, *, name="sales", **labels):
+    """Check a saved number whose row has labels taken from the title, in A1."""
+    title = "Sales (Thousands of US$)"
+    book = make_book({"A1": title, "B2": 289523}, {"B2": number_format})
+    row = {key: Value(text, "Data!A1") for key, text in labels.items()}
+    row[name] = Value(289523, "Data!B2")
+    return check_origins(book, Result([Table("t", [row])]))
+
+
+def test_a_saved_number_with_the_unit_that_excel_shows_fails():
+    report = check_unit("#,##0,", unit="Thousands of US$")
+
+    assert not report.passed and not report.warnings
+    assert "The unit is wrong. Excel shows these numbers divided" in report.render()
+    assert "Its unit is 'Thousands of US$'" in report.render()
+
+
+def test_the_unit_can_also_be_in_the_name_of_the_column():
+    report = check_unit("#,##0,", name="sales_thousands_usd", unit="US$")
+
+    assert not report.passed
+    assert "in the name of the column, 'sales_thousands_usd'" in report.render()
+
+
+@pytest.mark.parametrize(
+    ("number_format", "labels"),
+    [
+        ("#,##0,", {"unit": "US$"}),
+        # The title is a label, and the unit is right.
+        ("#,##0,", {"title": "Sales (Thousands of US$)", "unit": "US$"}),
+        # The scales are not the same, so nobody can be sure.
+        ("#,##0,,", {"unit": "Thousands of US$"}),
+    ],
+)
+def test_units_that_are_right_or_not_clear_only_warn(number_format, labels):
+    report = check_unit(number_format, **labels)
+
+    assert report.passed
+    assert "Check the unit" in report.render()
+
+
+def test_a_unit_that_applies_to_the_saved_number_is_right():
+    report = check_unit("#,##0", unit="Thousands of US$")
+
+    assert report.passed and not report.warnings
+
+
 def test_percentages_can_be_given_as_excel_shows_them():
     book = make_book({"A1": 0.25}, {"A1": "0.0%"})
 
