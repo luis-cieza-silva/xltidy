@@ -4,6 +4,7 @@ The totals of the file are an independent way to find figures that are missing o
 the wrong place. The figures are never corrected: the file itself can be wrong.
 """
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from decimal import Context, Decimal
 
@@ -49,6 +50,7 @@ _MIN_SHARE = 0.001
 
 # One number can be the sum of others by chance.
 _MIN_SUMS = 2
+_MAX_LABEL = 30
 
 Position = tuple[int, int]
 # The name of the sheet, and the position in it.
@@ -134,9 +136,10 @@ def _find_missing(
         size = max(abs(total), abs(line.sum))
         report.warn(
             _MISSING,
-            f"{quote(name)}, {line.describe(kind)}. The total "
-            f"{quote(_name(line.total))} has {_format(total)}, and its other parts add "
-            f"up to {_format(total - line.sum)}",
+            f"{quote(name)}, {line.describe(kind, sheets[name])}. The total "
+            f"{quote(_name(line.total))}{_describe_label(sheets, line.total)} has "
+            f"{_format(total)}, and its other parts add up to "
+            f"{_format(total - line.sum)}. The difference is {_format(line.sum)}",
             weight=float(abs(line.sum) / size),
             is_doubtful=True,
         )
@@ -168,11 +171,36 @@ class _Missing:
     def add(self, place: Place) -> None:
         self.cells.add(place[1])
 
-    def describe(self, kind: str) -> str:
+    def describe(self, kind: str, sheet: Sheet) -> str:
         row, column = first = min(self.cells)
-        line = get_column_letter(column) if kind == "column" else row
+        line = str(row)
+        if kind == "column":
+            line = get_column_letter(column)
+            above = ((r, column) for r in range(row - 1, 0, -1))
+            label = _find_text(sheet, above)
+        else:
+            label = _find_text(sheet, ((row, c) for c in range(column - 1, 0, -1)))
+        if label:
+            line += f" ({quote(label, _MAX_LABEL)})"
         count = "1 number" if len(self.cells) == 1 else f"{len(self.cells):,} numbers"
         return f"{kind} {line}, from {_name_cell(first)}: {count}"
+
+
+def _find_text(sheet: Sheet, places: Iterable[Position]) -> str:
+    """Return the first text of those cells, which is probably a label."""
+    for place in places:
+        cell = sheet.cells.get(place)
+        if cell and isinstance(cell.value, str) and not is_blank(cell.value):
+            if not _read(cell):
+                return cell.value
+    return ""
+
+
+def _describe_label(sheets: dict[str, Sheet], place: Place) -> str:
+    name, (row, column) = place
+    left = ((row, c) for c in range(column - 1, 0, -1))
+    label = _find_text(sheets[name], left)
+    return f" ({quote(label, _MAX_LABEL)})" if label else ""
 
 
 def _get_line(part: Place, total: Place) -> tuple[str, str, int]:

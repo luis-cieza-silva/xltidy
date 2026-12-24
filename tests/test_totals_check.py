@@ -310,15 +310,15 @@ def test_a_total_shows_the_figures_that_no_table_has(totals):
 
     assert report.passed and report.has_doubts
     assert report.warnings[_MISSING].examples == [
-        "'Data', column B, from B3: 4 numbers. The total 'Data!E3' has 63, and its "
-        "other parts add up to 52"
+        "'Data', column B ('Jan'), from B3: 4 numbers. The total 'Data!E3' ('Lima') "
+        "has 63, and its other parts add up to 52. The difference is 11"
     ]
 
 
 def test_a_total_shows_a_missing_row():
     report = check_sales("BCD", cities=(3, 4, 6))
 
-    assert "'Data', row 7, from B7: 3 numbers." in report.render()
+    assert "'Data', row 7 ('Puno'), from B7: 3 numbers." in report.render()
 
 
 @pytest.mark.parametrize("totals", [CITY_TOTALS, MONTH_TOTALS])
