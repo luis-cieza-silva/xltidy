@@ -39,6 +39,10 @@ xltidy check report.xlsx --recipe recipe.py --ai
 
 It prints exact values and every detail in plain text, including the format of each cell. The summary of `inspect` has a size limit, so it fits in the context of the agent. For programs, `inspect` also has `--json`.
 
+## Use it with an AI agent
+
+Give your agent the Excel file and [AGENT_GUIDE.md](AGENT_GUIDE.md), and ask it to follow the guide. It explains how to inspect the file, write a recipe, check it and fix it, and when to stop and ask you. It works with any agent that can read files and run commands. Review its doubts and some figures: `check` cannot tell if a figure is under the wrong label.
+
 ## Recipes
 
 A recipe is a Python file with one function that turns one kind of Excel file into tables, without AI. For a sheet like this:
@@ -106,9 +110,11 @@ The recipe chooses the names of the tables, which become the sheets of the saved
 - **Short and simple:** lowercase letters without accents, numbers and `_`, such as `public_sector`. They also work in databases and code. xltidy warns about names that do not follow this, and still saves them.
 - **Stable:** without the year or the name of the file, so the next edition of a report gives the same table.
 
+If a text ends with a mark, such as `2024 (e)` or `April P/`, the recipe should put it in its own column, because it often says that the figure is estimated or preliminary. If a row uses that text and loses the mark, `check` says that some figures may be wrong.
+
 If a unit applies to the whole column, add it to the name, such as `value_usd`.
 
-Some files save 1,234,567 dollars and show 1,235 under a title that says "thousands of US$". Give the number that the file saves, with its own unit: `value_usd`, not `value_thousands_usd`. `check` warns if a table has the number divided. It also asks you to check the unit of the saved one, because it cannot tell if the title applies to it. For percentages, both 25 and 0.25 are accepted, and only 0.25 gives a warning.
+Some files save 1,234,567 dollars and show 1,235 under a title that says "thousands of US$". Give the number that the file saves, with its own unit: `value_usd`, not `value_thousands_usd`. `check` fails if a table has the saved number and still says "thousands", in its unit or in the name of the column, because the figure would be wrong by 1,000 times. It also fails if a table has the number divided, and its unit does not say "thousands". If that unit is right, or the table does not say it, it only warns. If it does not recognize the unit, it asks you to check it. For percentages, both 25 and 0.25 are accepted, and only 0.25 gives a warning.
 
 ### Hidden content
 
@@ -118,7 +124,7 @@ Reports often hide earlier periods of the same table, only to print less. They a
 - **Discard it** with a reason if it is an auxiliary calculation, a copy or a draft.
 - **Ask** whoever needs the tables if it is not clear.
 
-If the recipe does neither, the check fails. When a table has rows that use hidden cells, xltidy adds a column `hidden_in_excel` with true or false, so you can filter them. To have its name in another language, use `Table(name, rows, hidden_column="oculto_en_excel")`.
+If the recipe does neither, the check fails. If it discards hidden numbers that are next to similar ones of a table, the check passes, but it says that some figures may be missing or wrong. When a table has rows that use hidden cells, xltidy adds a column `hidden_in_excel` with true or false, so you can filter them. To have its name in another language, use `Table(name, rows, hidden_column="oculto_en_excel")`.
 
 The preview of macOS (Quick Look, the space bar in Finder) shows true and false cells as empty. The values are in the file: open it in Excel to see them.
 
@@ -169,17 +175,20 @@ Some files have a number such as `-999999.999` where a figure is missing. `inspe
 It also looks for content that the recipe left out. Every cell with content must be in a table or discarded with a reason:
 
 - **Left out:** if a row, a note or a whole sheet is missing, it fails and lists the ranges, such as `'Table 1', A12:F14`.
-- **Discarded:** it shows how many cells were discarded for each reason, and warns if they have numbers, unless they are declared as totals. Read the reasons: xltidy does not judge if they are right.
+- **Discarded:** it shows how many numbers of the file are in the tables, how many are totals, and how many were discarded for each reason, with their cells. All of them add up. Read the reasons, which are in quotes: the recipe writes them, and xltidy does not judge if they are right.
 - **Hidden:** hidden sheets, rows and columns follow the same rule. It also warns if the tables use them.
 
 Finally, it adds up the parts of each total that the recipe declares and compares them with the file:
 
 - **Failed:** the parts do not add up. It shows the total, the sum and the difference, and never corrects the figures. If rounding explains the difference, it says which tolerance to use.
 - **Warned:** some parts have no number, such as `n.d.`, so the total cannot be verified; the recipe accepted a difference that rounding cannot explain, with the largest ones first; or the recipe declares no totals.
+- **Missing figures:** a total only adds up with a number that no table has, such as a month that the recipe discards as a copy. xltidy also looks for the totals that the recipe does not declare. This is a warning, and it says that some figures may be wrong.
 
-If anything fails, nothing is saved and the exit code is not zero. If nothing fails but it ends with `Some figures may be wrong`, the tables have accepted differences or numbers that may stand for missing data. Read those warnings before using the tables.
+It also says that some figures may be wrong if the columns of a table are periods, such as `sales_january` and `sales_february`, and the recipe discards their headers. Use one row for each period instead: then `check` compares the period with the file. It says the same if a label is a number that Excel hides, and the others of its column are texts or years: it may be a draft.
 
-**Known limits:** a value can cite the right cell under the wrong label, such as the figure of another region, and xltidy does not detect it, unless it makes a total fail. Totals only help if the recipe declares them.
+If anything fails, nothing is saved and the exit code is not zero. If nothing fails but it ends with `Some figures may be wrong`, the tables have accepted differences, numbers that may stand for missing data, or figures of the file that may be missing. Read those warnings before using the tables.
+
+**Known limits:** a value can cite the right cell under the wrong label, such as the figure of another region, and xltidy does not detect it, unless it makes a total fail. xltidy finds undeclared totals only if they are next to their parts, in the same row or column.
 
 ### Saved files
 
@@ -224,15 +233,21 @@ Todos los comandos muestran por defecto una vista para personas, que acorta text
 
 Si una hoja tiene un área de impresión, `inspect` toma esas filas de sus columnas y dice cuánto contenido queda fuera: cálculos auxiliares, notas o datos, como los años más recientes, si nadie actualizó el área. Si hay contenido justo al lado, `inspect` avisa en qué columnas puede continuar la tabla. Para verlas usa `--range`, porque solo se muestran las primeras celdas de cada fila. El área es solo una pista: la receta igual debe usar o descartar todo. Las recetas pueden leerla con `sheet.print_areas`.
 
+### Usarlo con un agente de IA
+
+Dale a tu agente el Excel y [AGENT_GUIDE.md](AGENT_GUIDE.md), y pídele que siga la guía, que está en inglés. Explica cómo inspeccionar el archivo, escribir una receta, comprobarla y corregirla, y cuándo detenerse a preguntarte. Sirve para cualquier agente que pueda leer archivos y ejecutar comandos. Revisa sus dudas y algunas cifras: `check` no puede saber si una cifra está bajo la etiqueta equivocada.
+
 ### Recetas
 
 Una receta es un archivo de Python con una función que convierte un tipo de Excel en tablas, sin IA. Cada valor dice de qué celda salió, para poder compararlo con el archivo. Hay un ejemplo en la sección [Recipes](#recipes).
 
+Si un texto termina con una marca, como `2024 (e)` o `Abril P/`, la receta debe ponerla en su propia columna, porque suele decir que la cifra es estimada o preliminar. Si una fila usa ese texto y pierde la marca, `check` avisa que puede haber cifras equivocadas.
+
 La receta elige los nombres de las tablas, que son las hojas del archivo guardado, y de sus columnas. Deben estar en el idioma del archivo, describir el contenido y no llevar el año: `exportaciones`, no `tabla1` ni `exportaciones_2024`. Usa minúsculas sin tildes ni ñ (`anio`), números y `_`. xltidy avisa si un nombre no cumple esto último, pero lo guarda igual.
 
-Algunos archivos guardan 1,234,567 dólares y muestran 1,235 bajo un título que dice "miles de US$". La receta debe entregar el número que guarda el archivo, con su propia unidad: `valor_usd`, no `valor_miles_usd`. `check` avisa si una tabla tiene el número dividido. También pide revisar la unidad del número guardado, porque no puede saber si el título se aplica a él. En los porcentajes se aceptan 25 y 0.25, y solo 0.25 da un aviso.
+Algunos archivos guardan 1,234,567 dólares y muestran 1,235 bajo un título que dice "miles de US$". La receta debe entregar el número que guarda el archivo, con su propia unidad: `valor_usd`, no `valor_miles_usd`. `check` falla si una tabla tiene el número guardado y todavía dice "miles", en su unidad o en el nombre de la columna, porque la cifra estaría mal por mil veces. También falla si una tabla tiene el número dividido y su unidad no dice "miles". Si esa unidad está bien, o la tabla no la dice, solo avisa. Si no reconoce la unidad, pide revisarla. En los porcentajes se aceptan 25 y 0.25, y solo 0.25 da un aviso.
 
-Los reportes suelen ocultar años anteriores de la misma tabla, pero también cálculos auxiliares y copias. xltidy no puede saber cuál es el caso, así que la receta debe decidir. `xltidy inspect` dice dónde está lo oculto, cuántas celdas tiene y si se parece a la tabla visible de al lado. Si continúa la tabla visible, la receta lo incluye con `book.with_hidden()`. Si no, lo descarta con un motivo. Si no hace ninguna de las dos cosas, la comprobación falla. Cuando una tabla tiene filas que usan celdas ocultas, xltidy agrega una columna con verdadero o falso para poder filtrarlas. Se llama `hidden_in_excel`, y la receta puede cambiarle el nombre: `Table(nombre, filas, hidden_column="oculto_en_excel")`. La vista previa de macOS (la barra espaciadora en Finder) muestra vacías las celdas de verdadero y falso, pero los valores están en el archivo: ábrelo en Excel para verlos.
+Los reportes suelen ocultar años anteriores de la misma tabla, pero también cálculos auxiliares y copias. xltidy no puede saber cuál es el caso, así que la receta debe decidir. `xltidy inspect` dice dónde está lo oculto, cuántas celdas tiene y si se parece a la tabla visible de al lado. Si continúa la tabla visible, la receta lo incluye con `book.with_hidden()`. Si no, lo descarta con un motivo. Si no hace ninguna de las dos cosas, la comprobación falla. Si descarta números ocultos que están junto a otros parecidos de una tabla, `check` pasa, pero avisa que puede haber cifras faltantes o equivocadas. Cuando una tabla tiene filas que usan celdas ocultas, xltidy agrega una columna con verdadero o falso para poder filtrarlas. Se llama `hidden_in_excel`, y la receta puede cambiarle el nombre: `Table(nombre, filas, hidden_column="oculto_en_excel")`. La vista previa de macOS (la barra espaciadora en Finder) muestra vacías las celdas de verdadero y falso, pero los valores están en el archivo: ábrelo en Excel para verlos.
 
 El texto del color de su fondo, como blanco sobre blanco, no cuenta como oculto, porque un formato condicional o un estilo de tabla puede hacerlo visible. `inspect` avisa y lo marca, y `check` avisa si una tabla lo usa. Hacen lo mismo con un valor que su formato de número oculta, como `;;;`, o que redondea hasta no mostrar nada, como 0.2 con `#,###`. Si los colores solo se parecen, no hay aviso. Los ceros que Excel muestra como celdas vacías, por su formato o por una opción de la hoja, tienen su propio aviso en `inspect`, porque podrían ser datos que faltan.
 
@@ -252,17 +267,19 @@ Después, tanto con `convert` como con `check`, xltidy vuelve a leer el archivo 
 
 Algunos archivos ponen un número como `-999999.999` donde falta una cifra. `inspect` y `check` avisan de los números negativos hechos solo de nueves, desde `-99`, que aparecen más de una vez en el archivo, y de sus sumas. La receta puede dejarlos vacíos con `Value(None, celda)`, y `check` dice cuántos son. Cualquier otro número que quede vacío falla. No detectan una suma que los mezcla con cifras reales, ni los que están escritos como texto.
 
-También busca contenido que la receta dejó fuera. Cada celda con contenido debe estar en una tabla o descartada con un motivo. Si falta una fila, una nota o una hoja, falla y dice qué rangos son. Muestra cuántas celdas se descartaron por cada motivo y avisa si tienen números, salvo que estén declarados como totales. Lee los motivos: xltidy no juzga si son correctos.
+También busca contenido que la receta dejó fuera. Cada celda con contenido debe estar en una tabla o descartada con un motivo. Si falta una fila, una nota o una hoja, falla y dice qué rangos son. Muestra cuántos números del archivo están en las tablas, cuántos son totales y cuántos se descartaron por cada motivo, con sus celdas. Las cuentas cuadran. Lee los motivos, que están entre comillas: los escribe la receta, y xltidy no juzga si son correctos.
 
-Por último, suma las partes de cada total que declara la receta y compara el resultado con el archivo. Si no cuadra, falla y muestra la diferencia, pero nunca corrige las cifras. Si a una parte le falta el número, como `n.d.`, avisa que no se puede verificar. También avisa si la receta no declara totales.
+Por último, suma las partes de cada total que declara la receta y compara el resultado con el archivo. Si no cuadra, falla y muestra la diferencia, pero nunca corrige las cifras. Si a una parte le falta el número, como `n.d.`, avisa que no se puede verificar. También avisa si la receta no declara totales. Además, busca por su cuenta los totales del archivo, y avisa que puede haber cifras equivocadas si uno solo cuadra con un número que no está en ninguna tabla, como un mes que la receta descartó como copia, o si la receta no declaró ninguno.
 
-Si algo falla, no se guarda nada. Si nada falla pero al final dice `Some figures may be wrong`, las tablas tienen diferencias aceptadas o números que pueden significar que falta el dato: lee esos avisos antes de usarlas.
+También avisa que puede haber cifras equivocadas si las columnas de una tabla son periodos, como `ventas_enero` y `ventas_febrero`, y la receta descarta sus encabezados. Es mejor una fila por periodo: así `check` compara el periodo con el archivo. Lo mismo avisa si una etiqueta es un número oculto y las demás de su columna son textos o años, porque puede ser un borrador.
+
+Si algo falla, no se guarda nada. Si nada falla pero al final dice `Some figures may be wrong`, las tablas tienen diferencias aceptadas, números que pueden significar que falta el dato, o cifras del archivo que pueden faltar: lee esos avisos antes de usarlas.
 
 El `.xlsx` tiene una hoja por tabla y, al final, la hoja "Generated with xltidy", que dice de dónde salieron las tablas, qué se comprobó, los avisos y lo descartado. Para quitarla, usa `--no-summary`. Con `--format csv` se guarda un CSV por tabla, sin resumen. Si el archivo ya existe, xltidy se detiene, salvo que uses `--overwrite`. Si una tabla no cabe en Excel, tampoco la recorta: se detiene y sugiere CSV.
 
 Algunos archivos tienen letras dañadas por una conversión antigua, como `CA¥A` en lugar de `CAÑA`. La receta puede declarar la corrección con `Correction("¥", "Ñ")`, como se ve en [Damaged characters](#damaged-characters). `check` acepta solo ese cambio y avisa con el texto original y el corregido. Los caracteres dañados no pueden tener cifras, espacios ni letras de la A a la Z, y nada cambia junto a un número. Lee el aviso: xltidy no puede saber si una corrección es correcta. Todavía no sirven si un mismo símbolo, como `?`, reemplaza a varias letras distintas.
 
-**Límites conocidos:** xltidy no detecta un valor correcto puesto bajo la etiqueta equivocada, como la cifra de otra región, salvo que haga fallar un total. Los totales solo ayudan si la receta los declara.
+**Límites conocidos:** xltidy no detecta un valor correcto puesto bajo la etiqueta equivocada, como la cifra de otra región, salvo que haga fallar un total. xltidy encuentra los totales no declarados solo si están junto a sus partes, en la misma fila o columna.
 
 > **Aviso de seguridad:** las recetas son código escrito por un modelo de IA que leyó tu archivo. Por defecto se ejecutan sin aislamiento; `--docker` reduce el riesgo, pero no lo elimina. Revisa una receta antes de confiar en ella.
 

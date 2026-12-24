@@ -78,6 +78,11 @@ class RecipeCell:
         return is_invisible(self.source)
 
     @property
+    def coordinate(self) -> str:
+        """The cell without its sheet, such as "B5", to write a range of a discard."""
+        return self.source.coordinate
+
+    @property
     def origin(self) -> str:
         """Where the cell is, such as "Table 1!C7"."""
         return f"{self.sheet}!{self.source.coordinate}"

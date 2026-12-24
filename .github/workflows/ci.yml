@@ -3,8 +3,12 @@ name: CI
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-    paths-ignore:
-      - "**.md"
+    # Documents do not run it, except the two that tests compare with the code.
+    paths:
+      - "**"
+      - "!**.md"
+      - "README.md"
+      - "AGENT_GUIDE.md"
 
 # A new push to the same pull request cancels the run in progress. Drafts have their
 # own group, because their runs are skipped and must not cancel a real one.

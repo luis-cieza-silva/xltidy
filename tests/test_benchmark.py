@@ -160,6 +160,42 @@ def test_a_label_written_in_another_way_goes_to_review():
     ]
 
 
+MONTHS = make_book({"A1": 2024, "B1": "Mar", "C1": "Apr P/", "B2": 10, "C2": 20})
+
+
+@pytest.mark.parametrize(
+    ("april", "outcome"),
+    [
+        # The row has the mark, but not in its own column.
+        ("Apr P/", Outcome.REVIEW),
+        ("Apr", Outcome.MISSING_LABEL),
+    ],
+)
+def test_a_mark_that_stays_in_another_label_goes_to_review(april, outcome):
+    expected = [
+        {
+            "date": cell(date(2024, 3, 1), "B1", "A1"),
+            "mark": cell(None, "A2"),
+            "value": cell(10, "B2"),
+        },
+        {
+            "date": cell(date(2024, 4, 1), "C1", "A1"),
+            "mark": cell("P/", "C1"),
+            "value": cell(20, "C2"),
+        },
+    ]
+    rows = [
+        {"m": cell("Mar", "B1"), "y": cell(2024, "A1"), "v": cell(10, "B2")},
+        {"m": cell(april, "C1"), "y": cell(2024, "A1"), "v": cell(20, "C2")},
+    ]
+
+    comparison = run(rows, expect(expected, book=MONTHS), MONTHS)
+
+    assert count(comparison) == {Outcome.RIGHT: 1, outcome: 1}
+    if outcome is Outcome.REVIEW:
+        assert list(comparison.reviews) == ["mark 'P/' is inside 'Apr P/'."]
+
+
 @pytest.mark.parametrize(
     ("value", "outcome"),
     [

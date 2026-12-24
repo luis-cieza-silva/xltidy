@@ -42,6 +42,8 @@ class Match:
     scale: Literal["saved", "shown"] | None = None
     # What Excel does before showing the number, such as "divided by 1,000".
     change: str = ""
+    # What Excel divides the number by before showing it.
+    divisor: int = 1
     # The decimal mark, or "day" or "month" for the first part of a date.
     reading: str | None = None
     is_ambiguous: bool = False
@@ -118,8 +120,9 @@ def _match_number(value: int | float, source: Source) -> Match | None:
         if _is_same_number(value, content):
             zeros = _apply_zeros(content, source.number_format)
             scale = "saved" if is_scaled else None
-            return Match(scale, change, lost_zeros=zeros is not None)
-        return Match("shown", change) if _is_same_number(value, shown) else None
+            return Match(scale, change, divisor, lost_zeros=zeros is not None)
+        is_shown = _is_same_number(value, shown)
+        return Match("shown", change, divisor) if is_shown else None
     if not isinstance(content, str):
         return None
     found = None

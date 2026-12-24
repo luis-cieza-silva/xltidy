@@ -199,11 +199,57 @@ def test_a_right_result():
 
     assert "  prices  7 rows" in text
     assert "… 2 more rows" in text
-    assert "1 cell  total" in text
+    assert text.startswith("\n✓ The checks found no problems.")
+    assert "8  in total" in text
+    assert "7  in the tables" in text
+    assert "1  totals: they add up other numbers" in text
     assert "✓  Every value is in the cells it cites  14 values" in text
     assert "✓  Totals add up                         1 of 1 totals" in text
     assert "What is wrong" not in text
     assert "Please review" not in text
+
+
+def test_figures_that_are_missing_go_first():
+    rows = [["City", "Jan", "Feb", "Mar", "Total"]]
+    rows += [["Lima", 11, 21, 31, 63], ["Ica", 2, 4, 6, 12]]
+    values = [
+        (rows[r - 1]["ABCD".index(c)], f"Data!{c}{r}") for c in "CD" for r in (2, 3)
+    ]
+
+    text = check(
+        rows,
+        *values,
+        discarded=[
+            Discard("Data", "A1:E1", "header"),
+            Discard("Data", "A2:A3", "city"),
+            Discard("Data", "B2", "a copy"),
+            Discard("Data", "B3", "a copy"),
+            Discard("Data", "E2:E3", "total"),
+        ],
+        totals=[Total("Data!E2", "Data!B2:D2"), Total("Data!E3", "Data!B3:D3")],
+    )
+
+    first, _, rest = text.lstrip().partition("\n")
+    assert first == (
+        "! Some figures may be wrong: review 1 warning before using the tables."
+    )
+    assert rest.index("Please review") < rest.index("Numbers of the file")
+    assert "column B ('Jan'), from B2: 2 numbers" in text
+    assert '2  ! discarded as "a copy"  Data!B2:B3' in text
+    assert 'Discarded texts: 7 cells, as "header", "city".' in text
+    # It is in the numbers, and not twice.
+    assert "The recipe discards numbers" not in text
+
+
+def test_the_rest_of_the_warnings_are_not_something_to_review():
+    text = check(
+        [[1], [2]], (1, "Data!A1"), discarded=[Discard("Data", "A2", "a note")]
+    )
+
+    assert text.startswith("\n✓ The checks found no problems.")
+    assert "Please review" not in text
+    assert "Good to know\n  · The recipe declares no totals." in text
+    assert '1  discarded as "a note"  Data!A2' in text
 
 
 def test_numbers_and_dates_are_whole_in_a_narrow_window():
@@ -231,6 +277,8 @@ def test_numbers_and_dates_are_whole_in_a_narrow_window():
 def test_a_wrong_result():
     text = check([[1], [2]], (5, "Data!A1"))
 
+    assert text.startswith("\n✗ Do not use these tables: 2 problems to correct.")
+    assert "1  not in the tables, and the recipe does not say why  Data!A2" in text
     assert "✗ The value is not in the cells it cites." in text
     assert "'Data', A2: 2" in text
     assert "✗  Every value is in the cells it cites  Failed" in text
@@ -294,7 +342,9 @@ def test_the_commands_are_for_people_by_default(files):
     assert "First rows of Sheet1" in run("inspect", file)
     assert "Cells A1:A1" in run("inspect", file, "--sheet", "1")
     assert "Sheet1" in run("inspect", file, "--list-sheets")
-    assert "✓ Everything is right" in run("check", file, "--recipe", recipe)
+    assert "✓ The checks found no problems. Nothing was saved" in run(
+        "check", file, "--recipe", recipe
+    )
     # Without line breaks in the path, even if it is longer than the terminal.
     saved = file.replace("report", "report_tidy")
     assert f"✓ Saved: {saved}\n" in run("convert", file, "--recipe", recipe)

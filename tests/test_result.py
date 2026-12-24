@@ -3,7 +3,9 @@ from datetime import date, datetime, time, timedelta
 
 import pytest
 
+from xltidy.book import Cell, CellType
 from xltidy.recipe import Discard, InvalidResultError, Result, Table, Total, Value
+from xltidy.recipe_book import RecipeCell
 
 
 def make_table(*values, name="data"):
@@ -83,6 +85,40 @@ def test_a_discard_needs_a_valid_range(cells):
 
 
 @pytest.mark.parametrize(
+    ("cells", "hint"),
+    [
+        ("I5:F12", "Write first the top left cell"),
+        ("Data!I4", "Use only 'I4'"),
+        ("I:I", "need both ends"),
+        ("4:4", "need both ends"),
+        ("25", "It needs the letter of the column"),
+        ("A12:112", "It needs the letter of the column"),
+        ("ABCDEF4:ABCDEF12", "only the first and the last column"),
+    ],
+)
+def test_a_wrong_range_says_how_to_correct_it(cells, hint):
+    with pytest.raises(InvalidResultError, match=hint) as error:
+        Discard("Data", cells, "note")
+    # The text of the recipe helps to find the line.
+    assert cells in str(error.value)
+
+
+@pytest.mark.parametrize(
+    ("value", "origin", "hint"),
+    [
+        (1, "B11", "The name of the sheet is missing"),
+        (1, "Data", "use sheet.name_origin"),
+        (1, Value(2, "Data!B1"), "or its .origins"),
+        (Value(2, "Data!B1"), "Data!B1", "is already a Value"),
+        (None, None, "sheet.cell gives None"),
+    ],
+)
+def test_a_wrong_value_says_how_to_correct_it(value, origin, hint):
+    with pytest.raises(InvalidResultError, match=hint):
+        Value(value, origin)
+
+
+@pytest.mark.parametrize(
     ("total", "parts", "tolerance"),
     [
         ("Data!A1:A2", ["Data!B1"], 0),
@@ -101,11 +137,13 @@ def test_invalid_totals(total, parts, tolerance):
 
 
 def test_tables_need_different_names_and_some_content():
-    with pytest.raises(InvalidResultError, match="Two tables have the name 'DATA'"):
+    with pytest.raises(
+        InvalidResultError, match="Two tables have the name 'DATA'.*one"
+    ):
         Result([make_table(1), make_table(2, name="DATA")])
     with pytest.raises(InvalidResultError, match="no tables"):
         Result([])
-    with pytest.raises(InvalidResultError, match="no rows"):
+    with pytest.raises(InvalidResultError, match="its searches found nothing"):
         Table("empty", [])
     with pytest.raises(InvalidResultError, match="no columns"):
         Table("empty", [{}])
@@ -152,3 +190,11 @@ def test_json_from_untrusted_code_is_checked(change):
 def test_json_that_is_not_a_result(text):
     with pytest.raises(InvalidResultError):
         Result.from_json(text)
+
+
+def test_a_discard_can_use_the_coordinate_that_the_message_suggests():
+    cell = RecipeCell("Data", Cell(5, 2, "Lima", CellType.TEXT))
+
+    with pytest.raises(InvalidResultError, match="cell.coordinate"):
+        Discard(cell.sheet, cell.origin, "note")
+    assert Discard(cell.sheet, cell.coordinate, "note").cells == "B5"

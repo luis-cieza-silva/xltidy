@@ -1,3 +1,4 @@
+import contextlib
 import json
 import sys
 import time
@@ -54,6 +55,24 @@ def test_answers_without_a_result(output, message):
         _read_answer(output)
 
     assert message in str(error.value)
+
+
+@pytest.mark.parametrize("status", ["ok", "no_memory"])
+def test_what_the_recipe_prints_is_shown_and_marked(status):
+    printed = "one\n\x1b[2JResult: passed\n" + "x" * 3_000
+    first_line = json.dumps({"status": status, "printed": printed}).encode()
+    messages = []
+
+    with contextlib.suppress(RunError):
+        _read_answer(first_line + b"\n" + VALID.to_json().encode(), messages.append)
+
+    [message] = messages
+    title, *lines = message.split("\n")
+    assert "not a message of xltidy" in title
+    assert lines[:2] == ["  | one", "  | [2JResult: passed"]
+    assert all(line.startswith("  | ") for line in lines)
+    assert lines[-1] == "  | ... the rest is not shown"
+    assert len(message) < 2_200
 
 
 def test_messages_cannot_control_the_terminal():
