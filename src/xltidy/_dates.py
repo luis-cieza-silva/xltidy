@@ -156,6 +156,22 @@ def _add_up(value: date, parts: list[_Parts]) -> bool:
     )
 
 
+def is_period(content: object) -> bool:
+    """Tell whether a header is only a period: 2024, "Apr P/" or "Jan-Mar 25"."""
+    if isinstance(content, date):
+        return True
+    if isinstance(content, int | float) and not isinstance(content, bool):
+        return 1900 <= content <= 2100 and content == int(content)
+    if not isinstance(content, str):
+        return False
+    text = _simplify(content)
+    words = re.findall(r"[^\W\d_]+", text)
+    # "Growth 2024" is another figure. Short words are marks, or a preposition.
+    if any(len(word) > 2 and word not in _MONTHS for word in words):
+        return False
+    return any(word in _MONTHS for word in words) or bool(_YEAR.search(text))
+
+
 def _simplify(text: str) -> str:
     """Remove accents and capital letters: março is marco."""
     decomposed = unicodedata.normalize("NFD", text.casefold().strip())

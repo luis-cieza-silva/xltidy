@@ -291,6 +291,80 @@ def test_units_that_excel_shows_differently():
     assert "mixes numbers" in mixed.render()
 
 
+def check_unit(number_format, *, name="sales", **labels):
+    """Check a saved number whose row has labels taken from the title, in A1."""
+    title = "Sales (Thousands of US$)"
+    book = make_book({"A1": title, "B2": 289523}, {"B2": number_format})
+    row = {key: Value(text, "Data!A1") for key, text in labels.items()}
+    row[name] = Value(289523, "Data!B2")
+    return check_origins(book, Result([Table("t", [row])]))
+
+
+def test_a_saved_number_with_the_unit_that_excel_shows_fails():
+    report = check_unit("#,##0,", unit="Thousands of US$")
+
+    assert not report.passed and not report.warnings
+    assert "The unit is wrong. Excel shows these numbers divided" in report.render()
+    assert "Its unit is 'Thousands of US$'" in report.render()
+
+
+@pytest.mark.parametrize(
+    "other", [{"indicator": "Sales"}, {"currency": "US$"}, {"scale": "Thousands"}]
+)
+def test_other_labels_of_the_same_cell_do_not_make_the_unit_right(other):
+    assert not check_unit("#,##0,", unit="Thousands of US$", **other).passed
+
+
+def test_the_unit_can_also_be_in_the_name_of_the_column():
+    report = check_unit("#,##0,", name="sales_thousands_usd", unit="US$")
+
+    assert not report.passed
+    assert "in the name of the column, 'sales_thousands_usd'" in report.render()
+
+
+@pytest.mark.parametrize(
+    ("number_format", "labels"),
+    [
+        ("#,##0,", {}),
+        # Nothing says the unit.
+        ("#,##0,", {"indicator": "Sales"}),
+        # The scales are not the same, so nobody can be sure.
+        ("#,##0,,", {"unit": "Thousands of US$"}),
+        ("#,##0,,", {"unit": "US$"}),
+    ],
+)
+def test_units_that_are_not_clear_only_warn(number_format, labels):
+    report = check_unit(number_format, **labels)
+
+    assert report.passed
+    assert "Check the unit" in report.render()
+
+
+@pytest.mark.parametrize(
+    "labels", [{"unit": "US$"}, {"title": "Sales (Thousands of US$)", "unit": "US$"}]
+)
+def test_a_unit_without_the_scale_of_the_file_is_right(labels):
+    report = check_unit("#,##0,", **labels)
+
+    assert report.passed and not report.warnings
+
+
+@pytest.mark.parametrize(
+    ("name", "is_right"), [("sales_soles", True), ("sales", False)]
+)
+def test_the_name_of_the_column_can_say_the_right_unit(name, is_right):
+    book = make_book({"A1": "(Miles de soles)", "B2": 289523}, {"B2": "#,##0,"})
+    table = Table("t", [{name: Value(289523, "Data!B2")}])
+
+    assert bool(check_origins(book, Result([table])).warnings) != is_right
+
+
+def test_a_unit_that_applies_to_the_saved_number_is_right():
+    report = check_unit("#,##0", unit="Thousands of US$")
+
+    assert report.passed and not report.warnings
+
+
 def test_percentages_can_be_given_as_excel_shows_them():
     book = make_book({"A1": 0.25}, {"A1": "0.0%"})
 

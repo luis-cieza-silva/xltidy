@@ -16,8 +16,10 @@ from rich.table import Table as Grid
 from rich.text import Text
 
 from xltidy._shared import HIDDEN_WARNING
+from xltidy.accounting import Accounting
 from xltidy.book import CellType, CellValue
 from xltidy.checks import Checked
+from xltidy.coverage_check import NUMBERS_WARNING
 from xltidy.fillers import is_all_nines
 from xltidy.hidden import HiddenBlock
 from xltidy.report import Finding
@@ -32,7 +34,10 @@ _MAX_SHEETS = 40
 _MAX_REASONS = 8
 _MAX_HIDDEN = 8
 _MAX_OUTSIDE = 3
-_WARNING_EXAMPLES = 1
+_MAX_TEXT_REASONS = 4
+_MAX_RANGES = 3
+_MAX_REASON = 60
+_NOTE_EXAMPLES = 1
 _DOUBTFUL_EXAMPLES = 3
 _MAX_CELL_WIDTH = 24
 _MIN_CELL_WIDTH = 3
@@ -50,7 +55,34 @@ class Screen:
     # check and convert
 
     def show_checked(self, checked: Checked) -> None:
+        """Show the result first, then what to review, and the details at the end."""
         report = checked.report
+        doubts = {m: f for m, f in report.warnings.items() if f.is_doubtful}
+        # The section of the numbers says more about the discarded ones.
+        notes = {
+            message: finding
+            for message, finding in report.warnings.items()
+            if not finding.is_doubtful and message != NUMBERS_WARNING
+        }
+        self._print()
+        if report.failures:
+            count = _count(len(report.failures), "problem")
+            self.show_end(False, f"Do not use these tables: {count} to correct.")
+        elif doubts:
+            count = _count(len(doubts), "warning")
+            text = f"Some figures may be wrong: review {count} before using the tables."
+            self.show_end(True, text, has_doubts=True)
+        else:
+            self.show_end(True, "The checks found no problems.")
+        self._print()
+        if report.failures:
+            self._title("What is wrong", style="bold red")
+            self._show_findings(report.failures, "✗", "red", None)
+        if doubts:
+            self._title("Please review", style="bold yellow")
+            self._show_findings(doubts, "!", "yellow", _DOUBTFUL_EXAMPLES)
+
+        self._show_numbers(checked.accounting)
         self._title("Tables")
         for table in checked.result.tables[:_MAX_TABLES]:
             self._show_table(table)
@@ -58,15 +90,9 @@ class Screen:
             more = _count(len(checked.result.tables) - _MAX_TABLES, "more table")
             self._print(f"  … {more}\n", style="dim")
 
-        if checked.coverage.reasons:
-            self._title("Not in the tables, and why")
-            self._show_discarded(checked)
-        if report.warnings:
-            self._title("Please review", style="bold yellow")
-            self._show_findings(report.warnings, "!", "yellow", _WARNING_EXAMPLES)
-        if report.failures:
-            self._title("What is wrong", style="bold red")
-            self._show_findings(report.failures, "✗", "red", None)
+        if notes:
+            self._title("Good to know")
+            self._show_findings(notes, "·", "dim", _NOTE_EXAMPLES)
 
         self._title("Checks")
         grid = Grid.grid(padding=(0, 2))
@@ -155,31 +181,59 @@ class Screen:
                 can_shrink.pop()
         return widths
 
-    def _show_discarded(self, checked: Checked) -> None:
+    def _show_numbers(self, accounting: Accounting) -> None:
+        """Say where the numbers of the file are, so that the counts add up."""
+        self._title("Numbers of the file")
         grid = Grid.grid(padding=(0, 2))
         grid.add_column(justify="right")
-        reasons = checked.coverage.reasons.most_common()
-        for reason, count in reasons[:_MAX_REASONS]:
-            grid.add_row(f"  {_count(count, 'cell')}", self._text(_one_line(reason)))
+        grid.add_row(f"  {accounting.numbers:,}", "in total")
+        grid.add_row(f"  {accounting.in_tables:,}", "in the tables")
+        if accounting.totals:
+            text = "totals: they add up other numbers, so they are not in the tables"
+            grid.add_row(f"  {accounting.totals:,}", text)
+        if accounting.left_out.numbers:
+            text = self._text(
+                "not in the tables, and the recipe does not say why", "red"
+            )
+            text.append(f"  {_join_ranges(accounting.left_out.ranges)}", style="dim")
+            grid.add_row(f"  {accounting.left_out.numbers:,}", text)
+        # The ones that may be data go first.
+        groups = sorted(
+            accounting.discarded.items(),
+            key=lambda item: (not item[1].is_suspicious, -item[1].numbers),
+        )
+        for reason, group in groups[:_MAX_REASONS]:
+            text = self._text(f"discarded as {_quote(reason)}")
+            if group.is_suspicious:
+                text = self._text(f"! discarded as {_quote(reason)}", "yellow")
+            text.append(f"  {_join_ranges(group.ranges)}", style="dim")
+            grid.add_row(f"  {group.numbers:,}", text)
         self._console.print(grid)
-        if len(reasons) > _MAX_REASONS:
-            more = _count(len(reasons) - _MAX_REASONS, "more reason")
+        if len(groups) > _MAX_REASONS:
+            more = _count(len(groups) - _MAX_REASONS, "more reason")
             self._print(f"  … {more}", style="dim")
+        if groups or accounting.texts:
+            self._print()
+        if groups:
+            text = "The recipe wrote the reasons in quotes. Check that they are right."
+            self._print_detail(text, indent=2)
+        if accounting.texts:
+            count = _count(sum(accounting.texts.values()), "cell")
+            reasons = sorted(accounting.texts, key=accounting.texts.get, reverse=True)
+            shown = ", ".join(_quote(reason) for reason in reasons[:_MAX_TEXT_REASONS])
+            more = ", …" if len(reasons) > _MAX_TEXT_REASONS else "."
+            self._print_detail(f"Discarded texts: {count}, as {shown}{more}", indent=2)
         self._print()
 
     def _show_findings(
         self, findings: dict[str, Finding], mark: str, style: str, limit: int | None
     ) -> None:
         for message, finding in findings.items():
-            line = self._text(message)
-            if finding.count > 1:
-                line.append(f" ({finding.count:,} times)", style="dim")
-            self._print_item(mark, style, line)
-            shown = _DOUBTFUL_EXAMPLES if finding.is_doubtful else limit
-            examples = finding.examples[:shown]
+            self._print_item(mark, style, self._text(message))
+            examples = finding.examples[:limit]
             for example in examples:
                 # It is already in one line and without control characters.
-                self._console.print(Padding(self._text(example, "dim"), (0, 0, 0, 6)))
+                self._print_detail(example, indent=6)
             if examples and finding.count > len(examples):
                 more = f"… {finding.count - len(examples):,} more"
                 self._print(f"      {more}", style="dim")
@@ -497,6 +551,10 @@ class Screen:
         grid.add_row(self._text(f"  {mark}", style), line)
         self._console.print(grid)
 
+    def _print_detail(self, text: str, indent: int) -> None:
+        """Print a paragraph where every line has the same indentation."""
+        self._console.print(Padding(self._text(text, "dim"), (0, 0, 0, indent)))
+
     def _print_line(self, line: Text) -> None:
         self._console.print(line, no_wrap=True, overflow="ellipsis", crop=True)
 
@@ -518,6 +576,20 @@ def _one_line(text: str) -> str:
     """Return a text without line breaks or characters that alter the terminal."""
     text = " ".join(text.split())
     return "".join(c if c.isprintable() else ascii(c)[1:-1] for c in text)
+
+
+def _quote(reason: str) -> str:
+    """Return a reason that the recipe wrote, without letting it look like ours."""
+    reason = _one_line(reason).replace('"', "'")
+    if len(reason) > _MAX_REASON:
+        reason = reason[:_MAX_REASON] + "…"
+    return f'"{reason}"'
+
+
+def _join_ranges(ranges: list[str]) -> str:
+    text = ", ".join(_one_line(place) for place in ranges[:_MAX_RANGES])
+    more = len(ranges) - _MAX_RANGES
+    return f"{text} and {more:,} more" if more > 0 else text
 
 
 def _is_number(value: CellValue) -> bool:
