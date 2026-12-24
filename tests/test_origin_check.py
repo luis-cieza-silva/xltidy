@@ -325,18 +325,38 @@ def test_the_unit_can_also_be_in_the_name_of_the_column():
 @pytest.mark.parametrize(
     ("number_format", "labels"),
     [
-        ("#,##0,", {"unit": "US$"}),
-        # The title is a label, and the unit is right.
-        ("#,##0,", {"title": "Sales (Thousands of US$)", "unit": "US$"}),
+        ("#,##0,", {}),
+        # Nothing says the unit.
+        ("#,##0,", {"indicator": "Sales"}),
         # The scales are not the same, so nobody can be sure.
         ("#,##0,,", {"unit": "Thousands of US$"}),
+        ("#,##0,,", {"unit": "US$"}),
     ],
 )
-def test_units_that_are_right_or_not_clear_only_warn(number_format, labels):
+def test_units_that_are_not_clear_only_warn(number_format, labels):
     report = check_unit(number_format, **labels)
 
     assert report.passed
     assert "Check the unit" in report.render()
+
+
+@pytest.mark.parametrize(
+    "labels", [{"unit": "US$"}, {"title": "Sales (Thousands of US$)", "unit": "US$"}]
+)
+def test_a_unit_without_the_scale_of_the_file_is_right(labels):
+    report = check_unit("#,##0,", **labels)
+
+    assert report.passed and not report.warnings
+
+
+@pytest.mark.parametrize(
+    ("name", "is_right"), [("sales_soles", True), ("sales", False)]
+)
+def test_the_name_of_the_column_can_say_the_right_unit(name, is_right):
+    book = make_book({"A1": "(Miles de soles)", "B2": 289523}, {"B2": "#,##0,"})
+    table = Table("t", [{name: Value(289523, "Data!B2")}])
+
+    assert bool(check_origins(book, Result([table])).warnings) != is_right
 
 
 def test_a_unit_that_applies_to_the_saved_number_is_right():

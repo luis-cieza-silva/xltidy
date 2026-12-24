@@ -5,6 +5,7 @@ import unicodedata
 from dataclasses import dataclass, replace
 from functools import cache
 
+from xltidy.accounting import Accounting, count_numbers
 from xltidy.book import Book, Range, Visibility
 from xltidy.coverage_check import Coverage, check_coverage
 from xltidy.fillers import check_fillers
@@ -29,6 +30,7 @@ class Checked:
     coverage: Coverage
     totals: Report
     fillers: Report
+    accounting: Accounting
 
     @property
     def report(self) -> Report:
@@ -82,13 +84,16 @@ class Checked:
 
 def run_checks(book: Book, result: Result) -> Checked:
     marked = mark_hidden(book, result)
+    coverage, totals = check_coverage(book, result), check_totals(book, result)
+    suspicious = coverage.suspicious | totals.missing
     return Checked(
         marked,
         check_names(marked),
         check_origins(book, result),
-        check_coverage(book, result),
-        check_totals(book, result),
+        coverage,
+        totals.report,
         check_fillers(book, result),
+        count_numbers(book, result, totals.added_up, suspicious),
     )
 
 

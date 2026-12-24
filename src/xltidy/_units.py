@@ -39,13 +39,25 @@ def is_title_with_unit(text: str, unit: str) -> bool:
 
     The unit has to be next to the scale, so "Sales" is not the unit of that text.
     """
+    rest = _take_unit(text, unit)
+    return rest is not None and any(c.isalpha() for c in rest)
+
+
+@cache
+def is_unit_of(unit: str, text: str) -> bool:
+    """Tell whether a text such as "Thousands of soles" has that unit, "soles"."""
+    return any(c.isalnum() for c in unit) and _take_unit(text, unit) is not None
+
+
+def _take_unit(text: str, unit: str) -> str | None:
+    """Return the text without its scale and its unit, or None if it is not there."""
     text, _ = _take_scales(text)
     unit = re.escape(" ".join(unit.split()))
     pattern = (
         rf"{_MARK} ?(?:{_JOINTS})?{unit}(?!\w)|(?<!\w){unit} ?(?:{_JOINTS})?{_MARK}"
     )
     rest, count = re.subn(pattern, " ", text, flags=re.IGNORECASE)
-    return count > 0 and any(c.isalpha() for c in rest)
+    return rest if count else None
 
 
 def _take_scales(text: str) -> tuple[str, set[int]]:

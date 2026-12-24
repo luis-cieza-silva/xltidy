@@ -29,7 +29,7 @@ _BOTH = "This content is in a table, and the recipe also discards it."
 _NO_SHEET = "The recipe discards something in a sheet that is not in the file."
 
 _NOTHING = "The recipe discards cells that have no content."
-_NUMBERS = "The recipe discards numbers. Check the reason."
+NUMBERS_WARNING = "The recipe discards numbers. Check the reason."
 _HIDDEN_DISCARDED = (
     "The recipe discards hidden numbers that are similar to the visible table next to "
     "them. They may be other periods of the same table. If they are, include them."
@@ -70,6 +70,8 @@ class Coverage:
     sheets: list[SheetCoverage]
     # How many cells were discarded for each reason.
     reasons: Counter[str]
+    # Discarded numbers that may be data.
+    suspicious: set[tuple[str, Position]]
 
     def render(self) -> str:
         """Return the counts as text. The report has its own."""
@@ -113,7 +115,7 @@ def check_coverage(book: Book, result: Result) -> Coverage:
         else:
             report.fail(_NO_SHEET, f"{quote(discard.sheet)}, {discard.cells}")
 
-    sheets, reasons = [], Counter()
+    sheets, reasons, suspicious = [], Counter(), set()
     for sheet in book.sheets:
         coverage = _check_sheet(
             sheet,
@@ -121,13 +123,14 @@ def check_coverage(book: Book, result: Result) -> Coverage:
             totals.get(sheet.name, set()),
             list(discards[sheet.name]),
             reasons,
+            suspicious,
             report,
         )
         if coverage.total:
             sheets.append(coverage)
     outcome = f"Passed: {_count_cells(sum(sheet.total for sheet in sheets))}"
     report.checks[CHECK_NAME] = outcome if report.passed else "Failed"
-    return Coverage(report, sheets, reasons)
+    return Coverage(report, sheets, reasons, suspicious)
 
 
 def _check_sheet(
@@ -136,6 +139,7 @@ def _check_sheet(
     totals: set[Position],
     discards: list[Discard],
     reasons: Counter[str],
+    suspicious: set[tuple[str, Position]],
     report: Report,
 ) -> SheetCoverage:
     # A cell with only spaces looks empty, so nobody has to explain it. A formula
@@ -156,7 +160,7 @@ def _check_sheet(
     discarded: set[Position] = set()
     reason_of: dict[Position, str] = {}
     for discard in discards:
-        found = _find_inside(Range.parse(discard.cells), content)
+        found = find_inside(Range.parse(discard.cells), content)
         if not found:
             report.warn(_NOTHING, f"{quote(sheet.name)}, {discard.cells}")
         if new := found - discarded - used:
@@ -165,11 +169,11 @@ def _check_sheet(
         discarded |= found
 
     def tell(add, message: str, positions: set[Position]) -> None:
-        for block in _group(positions, content):
+        for block in group_ranges(positions, content):
             add(message, _describe(sheet, block))
 
     left_out = content - used - discarded
-    numbers = {p for p in discarded - used - totals if _is_number(sheet.cells[p])}
+    numbers = {p for p in discarded - used - totals if is_number(sheet.cells[p])}
     tell(report.fail, _LEFT_OUT, left_out - hidden)
     for hidden_block in find_hidden(sheet, left_out & hidden):
         report.fail(_HIDDEN_LEFT_OUT, f"{quote(sheet.name)}, {hidden_block.describe()}")
@@ -182,10 +186,11 @@ def _check_sheet(
             + (", ..." if len(given) > 3 else ""),
             is_doubtful=True,
         )
+        suspicious |= {(sheet.name, position) for position in positions}
         # They already have a warning.
         numbers -= positions
     tell(report.fail, _BOTH, used & discarded)
-    tell(report.warn, _NUMBERS, numbers)
+    tell(report.warn, NUMBERS_WARNING, numbers)
     if shown := used & hidden:
         report.warn(_HIDDEN_USED, f"{quote(sheet.name)}: {_count_cells(len(shown))}")
 
@@ -213,7 +218,7 @@ def _find_discarded_tables(
         return "row", row
 
     # A line with some numbers in a table is not left out: the others are subtotals.
-    in_tables = {get_line(p) for p in used if _is_number(sheet.cells[p])}
+    in_tables = {get_line(p) for p in used if is_number(sheet.cells[p])}
     left = [position for position in numbers if get_line(position) not in in_tables]
     return [
         (block, positions)
@@ -227,7 +232,7 @@ def _count_cells(count: int) -> str:
     return "1 cell" if count == 1 else f"{count:,} cells"
 
 
-def _is_number(cell: Cell) -> bool:
+def is_number(cell: Cell) -> bool:
     if isinstance(cell.value, str):
         return bool(_NUMBER_AS_TEXT.fullmatch(cell.value.strip()))
     return cell.type is CellType.NUMBER
@@ -244,7 +249,7 @@ def group_by_sheet(origins: Iterable[str]) -> dict[str, set[Position]]:
     return grouped
 
 
-def _find_inside(block: Range, content: set[Position]) -> set[Position]:
+def find_inside(block: Range, content: set[Position]) -> set[Position]:
     height = block.last_row - block.first_row + 1
     width = block.last_column - block.first_column + 1
     if height * width > len(content):
@@ -288,7 +293,7 @@ class _Block:
         return True
 
 
-def _group(positions: set[Position], content: set[Position]) -> Iterator[_Block]:
+def group_ranges(positions: set[Position], content: set[Position]) -> Iterator[_Block]:
     """Group cells in ranges that a person can find, and a recipe can discard.
 
     Empty cells can be inside a range, so a table with gaps is still one range.

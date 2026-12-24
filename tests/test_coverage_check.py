@@ -11,7 +11,7 @@ from xltidy.coverage_check import (
     _HIDDEN_LEFT_OUT,
     _HIDDEN_USED,
     _NOTHING,
-    _NUMBERS,
+    NUMBERS_WARNING,
     check_coverage,
 )
 from xltidy.detect import FileType
@@ -140,7 +140,7 @@ def test_discarded_numbers_warn_unless_they_are_totals():
         "'Data', B1: 10",
         "'Data', B3: '1,234.5'",
     ]
-    assert coverage.report.warnings[_NUMBERS].count == 2
+    assert coverage.report.warnings[NUMBERS_WARNING].count == 2
 
 
 def test_a_total_must_be_used_or_discarded_too():
@@ -175,7 +175,7 @@ def test_hidden_content_can_be_discarded():
 
     assert coverage.report.passed
     # As with visible content, discarded numbers need a look.
-    assert list(coverage.report.warnings) == [_NUMBERS]
+    assert list(coverage.report.warnings) == [NUMBERS_WARNING]
 
 
 PERIODS = [
@@ -200,7 +200,7 @@ def test_discarding_a_hidden_period_is_a_doubt():
         "discarded as 'a copy', 'total'"
     ]
     # The rest of the discarded numbers keep the usual warning.
-    assert report.warnings[_NUMBERS].examples == ["'Data', C4: 15"]
+    assert report.warnings[NUMBERS_WARNING].examples == ["'Data', C4: 15"]
 
 
 def test_discarding_a_hidden_row_is_a_doubt():
@@ -243,7 +243,7 @@ def test_hidden_numbers_that_are_no_doubt(rows, used):
     report = check(sheet, used=used, discarded=discarded).report
 
     assert report.passed and not report.has_doubts
-    assert _NUMBERS in report.warnings
+    assert NUMBERS_WARNING in report.warnings
 
 
 def test_visible_and_hidden_content_left_out_are_told_apart():

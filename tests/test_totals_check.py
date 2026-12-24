@@ -24,7 +24,7 @@ def check(sheets, *totals):
     sheets = [sheets] if isinstance(sheets, Sheet) else sheets
     table = Table("t", [{"a": Value("report.xlsx", "file:report.xlsx")}])
     book = Book("report.xlsx", FileType.XLSX, sheets)
-    return check_totals(book, Result([table], [], list(totals)))
+    return check_totals(book, Result([table], [], list(totals))).report
 
 
 def check_column(*values, tolerance=0):
@@ -284,7 +284,7 @@ def check_sales(columns, *totals, rows=SALES, cities=CITIES):
     used = [f"Data!{column}{row}" for row in cities for column in columns]
     table = Table("t", [{"sales": Value(origin, origin)} for origin in used])
     book = Book("report.xlsx", FileType.XLSX, [make_sheet(rows)])
-    return check_totals(book, Result([table], [], list(totals)))
+    return check_totals(book, Result([table], [], list(totals))).report
 
 
 CITY_TOTALS = [Total(f"Data!E{row}", f"Data!B{row}:D{row}") for row in CITIES]

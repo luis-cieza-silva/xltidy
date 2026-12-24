@@ -8,7 +8,12 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 
 from xltidy._conversions import Match, Source, find_match, is_blank, is_mark
-from xltidy._units import find_scale, find_scale_of_name, is_title_with_unit
+from xltidy._units import (
+    find_scale,
+    find_scale_of_name,
+    is_title_with_unit,
+    is_unit_of,
+)
 from xltidy.book import Book, CellType, Range, Sheet
 from xltidy.fillers import filler_origins
 from xltidy.report import Report, quote
@@ -86,6 +91,8 @@ class _Column:
     # With what Excel does to each number, such as "divided by 1,000".
     saved: list[tuple[_Place, str, str]] = field(default_factory=list)
     wrong_unit: list[tuple[_Place, str, str]] = field(default_factory=list)
+    # How many of the saved ones say their unit, without the scale of the file.
+    with_unit: int = 0
     shown: list[tuple[_Place, str, str]] = field(default_factory=list)
 
 
@@ -149,7 +156,7 @@ def _check_value(
         report.warn(_LOST_ZEROS, place.describe(detail))
     if match.ignores_parentheses:
         report.warn(_PARENTHESES, place.describe(detail))
-    _remember(match, place, detail, column)
+    _remember(match, place, detail, column, finder)
 
 
 def _check_empty(place: _Place, finder: "_Finder", report: Report) -> None:
@@ -180,7 +187,9 @@ def _check_empty(place: _Place, finder: "_Finder", report: Report) -> None:
             return
 
 
-def _remember(match: Match, place: _Place, detail: str, column: _Column) -> None:
+def _remember(
+    match: Match, place: _Place, detail: str, column: _Column, finder: "_Finder"
+) -> None:
     if match.reading and match.is_ambiguous:
         column.ambiguous.append((place, match.reading, detail))
     elif match.reading:
@@ -190,6 +199,8 @@ def _remember(match: Match, place: _Place, detail: str, column: _Column) -> None
         if unit := _find_wrong_unit(place, match.divisor):
             detail += f". Its unit is {unit}"
             column.wrong_unit.append((place, detail, match.change))
+        elif _has_right_unit(place, match.divisor, finder):
+            column.with_unit += 1
     elif match.scale == "shown":
         column.shown.append((place, detail, match.change))
 
@@ -215,6 +226,31 @@ def _find_wrong_unit(place: _Place, divisor: int) -> str | None:
     return None
 
 
+def _has_right_unit(place: _Place, divisor: int, finder: "_Finder") -> bool:
+    """Tell whether the unit of the table is the one of the file without its scale.
+
+    It can be a text of the row, or in the name of the column, as in `sales_soles`.
+    """
+    for other in place.values.values():
+        if isinstance(other.value, str) and other.value and other is not place.value:
+            for origin in other.origins:
+                text = finder.find(origin)[0].content
+                if (
+                    isinstance(text, str)
+                    and find_scale(text) == divisor
+                    and is_unit_of(other.value, text)
+                ):
+                    return True
+    words = [word for word in place.column.split("_") if len(word) > 2]
+    sheets = {origin.rpartition("!")[0] for origin in place.value.origins}
+    return any(
+        is_unit_of(word, text)
+        for sheet in sheets
+        for text in finder.find_units(sheet, divisor)
+        for word in words
+    )
+
+
 def _check_column(column: _Column, report: Report) -> None:
     for place, detail, change in column.wrong_unit:
         report.fail(_WRONG_UNIT.format(change), place.describe(detail))
@@ -236,7 +272,9 @@ def _check_column(column: _Column, report: Report) -> None:
         for place, detail, *_ in (column.saved[0], column.shown[0]):
             report.warn(_MIXED, place.describe(detail))
     else:
-        for place, detail, change in column.saved:
+        # If all of them say it, the recipe already took the scale out of the unit.
+        doubtful = [] if column.with_unit == len(column.saved) else column.saved
+        for place, detail, change in doubtful:
             report.warn(_SAVED.format(change), place.describe(detail))
         for place, detail, change in column.shown:
             # A percentage is usually written as 25 and not as 0.25.
@@ -255,11 +293,23 @@ class _Finder:
         self._used = {sheet.name: sheet.used_range for sheet in book.sheets}
         self.fillers = filler_origins(book)
         self._found: dict[str, tuple[Source, CellType | None]] = {}
+        self._units: dict[tuple[str, int], list[str]] = {}
 
     def find(self, origin: str) -> tuple[Source, CellType | None]:
         if origin not in self._found:
             self._found[origin] = self._find(origin)
         return self._found[origin]
+
+    def find_units(self, sheet: str, divisor: int) -> list[str]:
+        """Return the texts of a sheet that have that scale, such as its title."""
+        if (sheet, divisor) not in self._units:
+            texts = {
+                cell.value: None
+                for cell in self._get_sheet(sheet).cells.values()
+                if isinstance(cell.value, str) and find_scale(cell.value) == divisor
+            }
+            self._units[sheet, divisor] = list(texts)
+        return self._units[sheet, divisor]
 
     def correct(self, source: Source) -> Source:
         """Apply the corrections that the recipe declares to a text."""

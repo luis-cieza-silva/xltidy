@@ -57,27 +57,39 @@ Position = tuple[int, int]
 Place = tuple[str, Position]
 
 
-def check_totals(book: Book, result: Result) -> Report:
+@dataclass(slots=True)
+class Totals:
+    report: Report
+    # The numbers that add up other cells, declared by the recipe or not.
+    added_up: set[Place]
+    # The numbers that a total includes and that no table has.
+    missing: set[Place]
+
+
+def check_totals(book: Book, result: Result) -> Totals:
     report = Report()
     sheets = {sheet.name: sheet for sheet in book.sheets}
     verified = [t for t in result.totals if _check_total(t, sheets, report)]
-    _find_missing(result, verified, sheets, report)
+    added_up, missing = _find_missing(result, verified, sheets, report)
+    totals = Totals(report, added_up, missing)
     if not result.totals:
         report.checks[CHECK_NAME] = "Not checked: the recipe declares no totals"
-        return report
+        return totals
 
     label = "Passed" if verified else "Not checked"
     outcome = f"{label}: {len(verified):,} of {len(result.totals):,} totals"
     if accepted := report.warnings.get(_LARGE_TOLERANCE):
         outcome += f", {accepted.count:,} with an accepted difference"
     report.checks[CHECK_NAME] = outcome if report.passed else "Failed"
-    return report
+    return totals
 
 
 def _find_missing(
     result: Result, verified: list[Total], sheets: dict[str, Sheet], report: Report
-) -> None:
+) -> tuple[set[Place], set[Place]]:
     """Warn about the numbers that a total includes and that no table has.
+
+    Return the numbers that are a total, and the missing ones.
 
     The recipe can forget a total, or discard a figure with a false reason. So this also
     looks for the discarded numbers that are the sum of the cells next to them.
@@ -95,14 +107,16 @@ def _find_missing(
 
     # The parts of each total. A declared one says more than one that was found.
     parts_of: dict[Place, list[Place]] = {}
+    sums: dict[Place, list[Place]] = {}
     for name, sheet in sheets.items():
         totals = declared.get(name, set())
         others = sheet.cells.keys() - used.get(name, set()) - totals
         for position, parts in find_sums(sheet, others, totals).items():
+            places = sums[name, position] = [(name, part) for part in parts]
             known.add((name, position))
             # With one number and zeros, it can be the same figure in two places.
-            if sum(_get_number(sheets, (name, part)) != 0 for part in parts) > 1:
-                parts_of[name, position] = [(name, part) for part in parts]
+            if sum(_get_number(sheets, place) != 0 for place in places) > 1:
+                parts_of[name, position] = places
     found = [
         place
         for place, parts in sorted(parts_of.items())
@@ -117,6 +131,16 @@ def _find_missing(
             for cell in _find_parts({sheet_name: [block]}, sheets).cells
         ]
 
+    # The other sums have nothing to do with the tables.
+    added_up = {
+        place
+        for place, parts in sums.items()
+        if any(part in in_tables or part in known for part in parts)
+    }
+    for total in verified:
+        name, place = _split(total.total)
+        added_up.add((name, (place.first_row, place.first_column)))
+    missing_places: set[Place] = set()
     lines: dict[tuple[str, str, int], _Missing] = {}
     for place, parts in sorted(parts_of.items()):
         missing = {}
@@ -128,24 +152,32 @@ def _find_missing(
         # Without any part in a table, it can be the total of something else.
         if not missing or not any(part in in_tables for part in parts):
             continue
+        missing_places |= missing.keys()
         for part in missing:
             line = _get_line(part, place)
             lines.setdefault(line, _Missing(place, sum(missing.values()))).add(part)
     for (name, kind, _), line in sorted(lines.items(), key=lambda item: item[0]):
         total = _get_number(sheets, line.total)
         size = max(abs(total), abs(line.sum))
+        whole, reached, difference = _shorten(total, total - line.sum, line.sum)
         report.warn(
             _MISSING,
             f"{quote(name)}, {line.describe(kind, sheets[name])}. The total "
             f"{quote(_name(line.total))}{_describe_label(sheets, line.total)} has "
-            f"{_format(total)}, and its other parts add up to "
-            f"{_format(total - line.sum)}. The difference is {_format(line.sum)}",
+            f"{whole}, and its other parts add up to {reached}. The difference is "
+            f"{difference}",
             weight=float(abs(line.sum) / size),
             is_doubtful=True,
         )
 
-    if result.totals:
-        return
+    if not result.totals:
+        _warn_undeclared(found, parts_of, report)
+    return added_up, missing_places
+
+
+def _warn_undeclared(
+    found: list[Place], parts_of: dict[Place, list[Place]], report: Report
+) -> None:
     if len(found) < _MIN_SUMS:
         report.warn(_NONE)
         return
@@ -308,10 +340,10 @@ def _compare(total: Total, cell: Cell, parts: _Parts, report: Report) -> bool:
     # A text such as "1.234" has two readings, and all the cells must use the same.
     sums = [_add_up(_read(cell), numbers, mark) for mark in (".", ",")]
     best = min(sums, key=lambda result: abs(result.difference))
+    whole, reached, missing = _shorten(best.total, best.sum, best.difference)
     detail = (
-        f"{quote(total.total)} has {_format(best.total)}, and its {len(numbers):,} "
-        f"parts add up to {_format(best.sum)}. "
-        f"The difference is {_format(best.difference)}"
+        f"{quote(total.total)} has {whole}, and its {len(numbers):,} "
+        f"parts add up to {reached}. The difference is {missing}"
     )
     # Compared with the figures, so 900 of 1,000 goes before 1,000 of 1,000,000.
     size = max(abs(best.total), abs(best.sum))
@@ -326,7 +358,7 @@ def _compare(total: Total, cell: Cell, parts: _Parts, report: Report) -> bool:
         if difference > best.rounding + best.float_error:
             report.warn(
                 _LARGE_TOLERANCE,
-                f"{detail}. Rounding explains up to {_format(best.rounding)}",
+                f"{detail}. {_describe_rounding(best.rounding, difference)}",
                 weight=weight,
                 is_doubtful=weight >= _MIN_SHARE,
             )
@@ -406,6 +438,21 @@ def _describe(cell: Cell) -> str:
     if cell.type is CellType.NOT_CALCULATED:
         return "a formula without a result"
     return quote(cell.value)
+
+
+def _shorten(total: Decimal, reached: Decimal, difference: Decimal) -> list[str]:
+    """Return them without the decimals that do not matter to see the difference."""
+    numbers = (total, reached, difference)
+    if difference:
+        decimals = max(2, 2 - difference.adjusted())
+        numbers = tuple(round(number, decimals) for number in numbers)
+    return [_format(number) for number in numbers]
+
+
+def _describe_rounding(rounding: Decimal, difference: Decimal) -> str:
+    if rounding * 1000 < difference:
+        return "Rounding explains almost nothing of it"
+    return f"Rounding explains up to {_format(rounding)}"
 
 
 def _format(number: Decimal) -> str:

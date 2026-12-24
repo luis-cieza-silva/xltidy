@@ -1,6 +1,11 @@
 import pytest
 
-from xltidy._units import find_scale, find_scale_of_name, is_title_with_unit
+from xltidy._units import (
+    find_scale,
+    find_scale_of_name,
+    is_title_with_unit,
+    is_unit_of,
+)
 
 
 @pytest.mark.parametrize(
@@ -71,3 +76,18 @@ def test_scale_of_the_name_of_a_column(name, scale):
 )
 def test_title_that_has_its_unit(text, unit, expected):
     assert is_title_with_unit(text, unit) is expected
+
+
+@pytest.mark.parametrize(
+    ("unit", "text", "is_unit"),
+    [
+        ("soles", "(Miles de soles)", True),
+        ("US$", "Sales (Thousands of US$)", True),
+        ("dollars", "Dollars, millions", False),
+        ("Sales", "Sales (Thousands of US$)", False),
+        ("soles", "(soles)", False),
+        ("", "(Miles de soles)", False),
+    ],
+)
+def test_the_unit_of_a_text_with_a_scale(unit, text, is_unit):
+    assert is_unit_of(unit, text) == is_unit

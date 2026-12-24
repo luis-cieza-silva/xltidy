@@ -169,7 +169,7 @@ Some files have a number such as `-999999.999` where a figure is missing. `inspe
 It also looks for content that the recipe left out. Every cell with content must be in a table or discarded with a reason:
 
 - **Left out:** if a row, a note or a whole sheet is missing, it fails and lists the ranges, such as `'Table 1', A12:F14`.
-- **Discarded:** it shows how many cells were discarded for each reason, and warns if they have numbers, unless they are declared as totals. Read the reasons: xltidy does not judge if they are right.
+- **Discarded:** it shows how many numbers of the file are in the tables, how many are totals, and how many were discarded for each reason, with their cells. All of them add up. Read the reasons, which are in quotes: the recipe writes them, and xltidy does not judge if they are right.
 - **Hidden:** hidden sheets, rows and columns follow the same rule. It also warns if the tables use them.
 
 Finally, it adds up the parts of each total that the recipe declares and compares them with the file:
@@ -178,7 +178,7 @@ Finally, it adds up the parts of each total that the recipe declares and compare
 - **Warned:** some parts have no number, such as `n.d.`, so the total cannot be verified; the recipe accepted a difference that rounding cannot explain, with the largest ones first; or the recipe declares no totals.
 - **Missing figures:** a total only adds up with a number that no table has, such as a month that the recipe discards as a copy. xltidy also looks for the totals that the recipe does not declare. This is a warning, and it says that some figures may be wrong.
 
-If anything fails, nothing is saved and the exit code is not zero. If nothing fails but it ends with `Some figures may be wrong`, the tables have accepted differences or numbers that may stand for missing data. Read those warnings before using the tables.
+If anything fails, nothing is saved and the exit code is not zero. If nothing fails but it ends with `Some figures may be wrong`, the tables have accepted differences, numbers that may stand for missing data, or figures of the file that may be missing. Read those warnings before using the tables.
 
 **Known limits:** a value can cite the right cell under the wrong label, such as the figure of another region, and xltidy does not detect it, unless it makes a total fail. xltidy finds undeclared totals only if they are next to their parts, in the same row or column.
 
@@ -253,11 +253,11 @@ Después, tanto con `convert` como con `check`, xltidy vuelve a leer el archivo 
 
 Algunos archivos ponen un número como `-999999.999` donde falta una cifra. `inspect` y `check` avisan de los números negativos hechos solo de nueves, desde `-99`, que aparecen más de una vez en el archivo, y de sus sumas. La receta puede dejarlos vacíos con `Value(None, celda)`, y `check` dice cuántos son. Cualquier otro número que quede vacío falla. No detectan una suma que los mezcla con cifras reales, ni los que están escritos como texto.
 
-También busca contenido que la receta dejó fuera. Cada celda con contenido debe estar en una tabla o descartada con un motivo. Si falta una fila, una nota o una hoja, falla y dice qué rangos son. Muestra cuántas celdas se descartaron por cada motivo y avisa si tienen números, salvo que estén declarados como totales. Lee los motivos: xltidy no juzga si son correctos.
+También busca contenido que la receta dejó fuera. Cada celda con contenido debe estar en una tabla o descartada con un motivo. Si falta una fila, una nota o una hoja, falla y dice qué rangos son. Muestra cuántos números del archivo están en las tablas, cuántos son totales y cuántos se descartaron por cada motivo, con sus celdas. Las cuentas cuadran. Lee los motivos, que están entre comillas: los escribe la receta, y xltidy no juzga si son correctos.
 
 Por último, suma las partes de cada total que declara la receta y compara el resultado con el archivo. Si no cuadra, falla y muestra la diferencia, pero nunca corrige las cifras. Si a una parte le falta el número, como `n.d.`, avisa que no se puede verificar. También avisa si la receta no declara totales. Además, busca por su cuenta los totales del archivo, y avisa que puede haber cifras equivocadas si uno solo cuadra con un número que no está en ninguna tabla, como un mes que la receta descartó como copia, o si la receta no declaró ninguno.
 
-Si algo falla, no se guarda nada. Si nada falla pero al final dice `Some figures may be wrong`, las tablas tienen diferencias aceptadas o números que pueden significar que falta el dato: lee esos avisos antes de usarlas.
+Si algo falla, no se guarda nada. Si nada falla pero al final dice `Some figures may be wrong`, las tablas tienen diferencias aceptadas, números que pueden significar que falta el dato, o cifras del archivo que pueden faltar: lee esos avisos antes de usarlas.
 
 El `.xlsx` tiene una hoja por tabla y, al final, la hoja "Generated with xltidy", que dice de dónde salieron las tablas, qué se comprobó, los avisos y lo descartado. Para quitarla, usa `--no-summary`. Con `--format csv` se guarda un CSV por tabla, sin resumen. Si el archivo ya existe, xltidy se detiene, salvo que uses `--overwrite`. Si una tabla no cabe en Excel, tampoco la recorta: se detiene y sugiere CSV.
 
