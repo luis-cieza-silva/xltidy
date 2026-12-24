@@ -308,6 +308,13 @@ def test_a_saved_number_with_the_unit_that_excel_shows_fails():
     assert "Its unit is 'Thousands of US$'" in report.render()
 
 
+@pytest.mark.parametrize(
+    "other", [{"indicator": "Sales"}, {"currency": "US$"}, {"scale": "Thousands"}]
+)
+def test_other_labels_of_the_same_cell_do_not_make_the_unit_right(other):
+    assert not check_unit("#,##0,", unit="Thousands of US$", **other).passed
+
+
 def test_the_unit_can_also_be_in_the_name_of_the_column():
     report = check_unit("#,##0,", name="sales_thousands_usd", unit="US$")
 

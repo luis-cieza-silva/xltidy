@@ -12,27 +12,51 @@ _WORDS = {
 }
 # In English, "miles" is a distance, so alone it says nothing. Next to a currency, as
 # in "Miles US$", "S/ miles" or "R$ mil", it is a unit.
-_CURRENCY = r"[A-Z]{0,3}[$€£/]"
 _THOUSANDS = (
-    rf"(?i:miles) (?:{_CURRENCY}|[A-Z]{{3}}(?!\w))|{_CURRENCY} ?(?i:mil|miles)(?!\w)"
+    r"(?<!\w)(?i:miles)(?= (?:[A-Z]{0,3}[$€£/]|[A-Z]{3}(?!\w)))"
+    r"|(?:(?<=[$€£/])|(?<=[$€£/] ))(?i:mil|miles)(?!\w)"
 )
 # "Per thousand people" is a rate, and not the unit of a large figure.
 _SCALES = {
     scale: re.compile(rf"(?i:(?<!\w)(?<!per )(?:{words})(?!\w))")
     for scale, words in _WORDS.items()
-} | {-(10**3): re.compile(rf"(?<!\w)(?:{_THOUSANDS})")}
+} | {-(10**3): re.compile(_THOUSANDS)}
+
+_MARK = "\0"
+_JOINTS = r"of |de |in |en |d['’]"
 
 
 @cache
 def find_scale(text: str) -> int | None:
     """Return 1000 for "Thousands of dollars", or None if there is not only one."""
-    text = " ".join(text.split())
+    _, found = _take_scales(text)
+    return found.pop() if len(found) == 1 else None
+
+
+@cache
+def is_title_with_unit(text: str, unit: str) -> bool:
+    """Tell whether a text such as "Sales (Thousands of US$)" has more than its unit.
+
+    The unit has to be next to the scale, so "Sales" is not the unit of that text.
+    """
+    text, _ = _take_scales(text)
+    unit = re.escape(" ".join(unit.split()))
+    pattern = (
+        rf"{_MARK} ?(?:{_JOINTS})?{unit}(?!\w)|(?<!\w){unit} ?(?:{_JOINTS})?{_MARK}"
+    )
+    rest, count = re.subn(pattern, " ", text, flags=re.IGNORECASE)
+    return count > 0 and any(c.isalpha() for c in rest)
+
+
+def _take_scales(text: str) -> tuple[str, set[int]]:
+    """Replace the words of the scale by a mark, and return the scales."""
+    text = " ".join(text.replace(_MARK, " ").split())
     found = set()
     for scale, pattern in _SCALES.items():
-        text, count = pattern.subn("|", text)
+        text, count = pattern.subn(_MARK, text)
         if count:
             found.add(abs(scale))
-    return found.pop() if len(found) == 1 else None
+    return text, found
 
 
 @cache

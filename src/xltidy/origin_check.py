@@ -8,7 +8,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 
 from xltidy._conversions import Match, Source, find_match, is_blank, is_mark
-from xltidy._units import find_scale, find_scale_of_name
+from xltidy._units import find_scale, find_scale_of_name, is_title_with_unit
 from xltidy.book import Book, CellType, Range, Sheet
 from xltidy.fillers import filler_origins
 from xltidy.report import Report, quote
@@ -207,7 +207,8 @@ def _find_wrong_unit(place: _Place, divisor: int) -> str | None:
     for text in texts:
         # A title can be a label if another value takes the right unit from it.
         if find_scale(text.value) == divisor and not any(
-            find_scale(other.value) is None and set(other.origins) & set(text.origins)
+            set(other.origins) & set(text.origins)
+            and is_title_with_unit(text.value, other.value)
             for other in texts
         ):
             return quote(text.value)
