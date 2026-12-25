@@ -125,6 +125,10 @@ If a unit applies to the whole column, add it to the name, such as `value_usd`.
 
 Some files save 1,234,567 dollars and show 1,235 under a title that says "thousands of US$". Give the number that the file saves, with its own unit: `value_usd`, not `value_thousands_usd`. `check` fails if a table has the saved number and still says "thousands", in its unit or in the name of the column, because the figure would be wrong by 1,000 times. It also fails if a table has the number divided, and its unit does not say "thousands". If that unit is right, or the table does not say it, it only warns. If it does not recognize the unit, it asks you to check it. For percentages, both 25 and 0.25 are accepted, and only 0.25 gives a warning.
 
+Other files save 1,235 under the same title, and Excel does not divide anything. Then the figure is in thousands because the file says so, and nothing can prove that it is not. Keep the unit as it is, `value_thousands_usd`: `check` fails if the table takes "dollars" from "thousands of dollars".
+
+In both cases, the table has to say the unit. `check` looks for it in the row of the figure, the headings between the rows, the header, the title and the notes below, and says that some figures or labels may be wrong if the table lost it.
+
 ### Hidden content
 
 Reports often hide earlier periods of the same table, only to print less. They also hide auxiliary calculations, copies and old figures. xltidy cannot know which one it is, so the recipe has to decide. `xltidy inspect` says where the hidden content is, how many cells it has, and if it is similar to the visible table next to it. That is only a hint: look at the cells with `--range`.
@@ -200,11 +204,12 @@ A figure can be right and have a wrong label, or none. `check` says that some fi
 - **Drafts:** a label is a number that Excel hides, and the others of its column are texts or years.
 - **Figures as labels:** two columns of a table take the same numbers of the file, so one of them does not have what its name says.
 - **Joined sheets:** a table joins several sheets, and what their titles say, such as the measure or the unit, changes and is in no row. For example, one is in soles and the other in dollars.
+- **Lost units:** the file says that the figures are in thousands, or in another scale, and the table does not. If Excel divides the numbers, the table has to say the unit without the scale.
 - **Lost groups:** the rows are the parts of a total, such as the cities of a region, and no column says of which one. xltidy knows it from the indent of the names, or because they are in the next column.
 
 If anything fails, nothing is saved and the exit code is not zero. If nothing fails but it ends with `Some figures or labels may be wrong`, the tables have accepted differences, numbers that may stand for missing data, figures of the file that may be missing, or labels like those. Read those warnings before using the tables.
 
-**Known limits:** a value can cite the right cell under the wrong label, such as the figure of another region, and xltidy does not detect it, unless it makes a total fail. If a table loses a text that is the same for all its rows, such as its only unit or its date, xltidy does not detect it either. xltidy finds undeclared totals only if they are next to their parts, in the same row or column. If a total is a row of a table, its figures must also be large enough, or in enough rows, to know that the sum is not by chance, and a total that differs from the sum by rounding is not detected.
+**Known limits:** a value can cite the right cell under the wrong label, such as the figure of another region, and xltidy does not detect it, unless it makes a total fail. If a table loses a text that is the same for all its rows, such as its date, a percentage or a unit without "thousands" or another scale, xltidy does not detect it either. It does not detect a lost scale if only some columns of the table say it, or if another table of the sheet is between the unit and the headers of this one. xltidy finds undeclared totals only if they are next to their parts, in the same row or column. If a total is a row of a table, its figures must also be large enough, or in enough rows, to know that the sum is not by chance, and a total that differs from the sum by rounding is not detected.
 
 ### Saved files
 
@@ -265,6 +270,10 @@ La receta elige los nombres de las tablas, que son las hojas del archivo guardad
 
 Algunos archivos guardan 1,234,567 dólares y muestran 1,235 bajo un título que dice "miles de US$". La receta debe entregar el número que guarda el archivo, con su propia unidad: `valor_usd`, no `valor_miles_usd`. `check` falla si una tabla tiene el número guardado y todavía dice "miles", en su unidad o en el nombre de la columna, porque la cifra estaría mal por mil veces. También falla si una tabla tiene el número dividido y su unidad no dice "miles". Si esa unidad está bien, o la tabla no la dice, solo avisa. Si no reconoce la unidad, pide revisarla. En los porcentajes se aceptan 25 y 0.25, y solo 0.25 da un aviso.
 
+Otros archivos guardan 1,235 bajo el mismo título, y Excel no divide nada. Entonces la cifra está en miles porque el archivo lo dice, y nada puede probar que no sea así. Deja la unidad como está, `valor_miles_usd`: `check` falla si la tabla toma "dólares" de "miles de dólares".
+
+En los dos casos, la tabla tiene que decir la unidad. `check` la busca en la fila de la cifra, los subtítulos entre las filas, el encabezado, el título y las notas de abajo, y avisa que puede haber cifras o etiquetas equivocadas si la tabla la perdió.
+
 Los reportes suelen ocultar años anteriores de la misma tabla, pero también cálculos auxiliares y copias. xltidy no puede saber cuál es el caso, así que la receta debe decidir. `xltidy inspect` dice dónde está lo oculto, cuántas celdas tiene y si se parece a la tabla visible de al lado. Si continúa la tabla visible, la receta lo incluye con `book.with_hidden()`. Si no, lo descarta con un motivo. Si no hace ninguna de las dos cosas, la comprobación falla. Si descarta números ocultos que están junto a otros parecidos de una tabla, `check` pasa, pero avisa que puede haber cifras faltantes o equivocadas. Cuando una tabla tiene filas que usan celdas ocultas, xltidy agrega una columna con verdadero o falso para poder filtrarlas. Se llama `hidden_in_excel`, y la receta puede cambiarle el nombre: `Table(nombre, filas, hidden_column="oculto_en_excel")`. La vista previa de macOS (la barra espaciadora en Finder) muestra vacías las celdas de verdadero y falso, pero los valores están en el archivo: ábrelo en Excel para verlos.
 
 El texto del color de su fondo, como blanco sobre blanco, no cuenta como oculto, porque un formato condicional o un estilo de tabla puede hacerlo visible. `inspect` avisa y lo marca, y `check` avisa si una tabla lo usa. Hacen lo mismo con un valor que su formato de número oculta, como `;;;`, o que redondea hasta no mostrar nada, como 0.2 con `#,###`. Si los colores solo se parecen, no hay aviso. Los ceros que Excel muestra como celdas vacías, por su formato o por una opción de la hoja, tienen su propio aviso en `inspect`, porque podrían ser datos que faltan.
@@ -295,9 +304,10 @@ Una cifra puede estar bien y tener una etiqueta equivocada, o ninguna. `check` a
 - **Borradores:** una etiqueta es un número oculto y las demás de su columna son textos o años.
 - **Cifras como etiquetas:** dos columnas de una tabla toman los mismos números del archivo, así que una de ellas no tiene lo que dice su nombre.
 - **Hojas unidas:** una tabla une varias hojas, y lo que cambia en sus títulos, como la medida o la unidad, no está en ninguna fila. Por ejemplo, una está en soles y la otra en dólares.
+- **Unidades perdidas:** el archivo dice que las cifras están en miles, o en otra escala, y la tabla no. Si Excel divide los números, la tabla tiene que decir la unidad sin la escala.
 - **Grupos perdidos:** las filas son las partes de un total, como las ciudades de una región, y ninguna columna dice de cuál. xltidy lo sabe por la sangría de los nombres, o porque están en la columna siguiente.
 
-No detecta si una tabla pierde un texto que es igual en todas sus filas, como su única unidad o su fecha.
+No detecta si una tabla pierde un texto que es igual en todas sus filas, como su fecha, un porcentaje o una unidad sin "miles" ni otra escala. Tampoco detecta una escala perdida si solo algunas columnas de la tabla la dicen, o si otra tabla de la hoja está entre la unidad y los encabezados de esta.
 
 Si algo falla, no se guarda nada. Si nada falla pero al final dice `Some figures or labels may be wrong`, las tablas tienen diferencias aceptadas, números que pueden significar que falta el dato, cifras del archivo que pueden faltar, o etiquetas como esas: lee esos avisos antes de usarlas.
 

@@ -17,6 +17,7 @@ from xltidy.report import Report, quote
 from xltidy.result import FILE_ORIGIN, InvalidResultError, Result, Table, Value
 from xltidy.save import find_name_problem
 from xltidy.totals_check import check_totals
+from xltidy.unit_check import check_units
 
 DOUBTS = "Some figures or labels may be wrong: review the warnings."
 
@@ -98,6 +99,7 @@ def run_checks(book: Book, result: Result, *, for_excel: bool = True) -> Checked
     names = check_names(marked, for_excel=for_excel)
     names.add(check_labels(book, result))
     names.add(check_lost_labels(book, result))
+    names.add(check_units(book, result))
     totals.report.add(check_mixed_totals(result))
     return Checked(
         marked,

@@ -22,8 +22,46 @@ _SCALES = {
     for scale, words in _WORDS.items()
 } | {-(10**3): re.compile(_THOUSANDS)}
 
+SCALES = tuple(_WORDS)
+
 _MARK = "\0"
 _JOINTS = r"of |de |in |en |d['’]"
+
+# Other ways to write the same currency. "$" can also be a peso.
+_CURRENCIES = (
+    frozenset("us$ usd $ dollar dollars dólar dólares dolar dolares".split()),
+    frozenset("$ peso pesos".split()),
+    frozenset("s/ s/. pen sol soles".split()),
+    frozenset("€ eur euro euros".split()),
+    frozenset("r$ brl real reais".split()),
+    frozenset("£ gbp".split()),
+)
+_CURRENCY = "|".join(
+    re.escape(name)
+    for name in sorted(frozenset().union(*_CURRENCIES), key=len, reverse=True)
+)
+_ANY_SCALE = "|".join(_WORDS.values()) + "|miles|mil"
+# Where a unit is: alone, in parentheses, after a comma, after "in" or next to a
+# currency. "Cities of more than 2 million people" has none.
+_UNIT_PLACE = re.compile(
+    rf"(?i)(?:^|[(\[,:;–—-] ?|(?<!\w)(?:in|en|em) )(?:{_ANY_SCALE})(?!\w)"
+)
+_NEXT_TO_CURRENCY = re.compile(
+    rf"(?i){_MARK} ?(?:{_JOINTS})?(?:{_CURRENCY})(?!\w)"
+    rf"|(?<!\w)(?:{_CURRENCY}) ?{_MARK}"
+)
+# An amount, as in "income over 3 million dollars". A year can be before a unit.
+_AMOUNT = re.compile(rf"(?<![\d.,])(?!(?:19|20)\d\d ?{_MARK})\d[\d.,]* ?{_MARK}")
+# They say a scale only if they are alone, or in the name of a column.
+_SHORT_SCALES = {
+    10**3: frozenset("miles mil k".split()),
+    10**6: frozenset("millón millon mm mln mill".split()),
+    10**9: frozenset("bn".split()),
+}
+_PERCENTAGE = re.compile(
+    r"(?i)%|(?<!\w)(?:percent(?:age)?s?|per cent|porcentajes?|porcentual(?:es)?"
+    r"|por ?ciento|porcentage[mn]s?|percentua(?:l|is)|pourcentages?|prozent)(?!\w)"
+)
 
 
 @cache
@@ -45,8 +83,15 @@ def is_title_with_unit(text: str, unit: str) -> bool:
 
 @cache
 def is_unit_of(unit: str, text: str) -> bool:
-    """Tell whether a text such as "Thousands of soles" has that unit, "soles"."""
-    return any(c.isalnum() for c in unit) and _take_unit(text, unit) is not None
+    """Tell whether a text such as "Thousands of soles" has that unit, "soles".
+
+    A currency can have another of its names, such as "usd" for "US$".
+    """
+    name = unit.strip().casefold()
+    same = {unit}.union(*(names for names in _CURRENCIES if name in names))
+    return any(c.isalnum() for c in unit) and any(
+        _take_unit(text, other) is not None for other in same
+    )
 
 
 def _take_unit(text: str, unit: str) -> str | None:
@@ -78,3 +123,43 @@ def find_scale_of_name(name: str) -> int | None:
     # A distance ends there, as in `distance_miles`, or goes on with "per".
     text = re.sub(r"(?i)(?<!\w)miles (?!de |per )(?=\w)", "miles de ", text)
     return find_scale(text)
+
+
+@cache
+def find_unit_scale(text: str) -> int | None:
+    """Return the scale of a text that says the unit of some figures.
+
+    A title can have the same words and say something else, as in "Cities of more than
+    2 million people".
+    """
+    scale = find_scale(text)
+    if scale is None:
+        return None
+    plain = " ".join(text.split())
+    marked, _ = _take_scales(text)
+    is_unit = _UNIT_PLACE.search(plain) or _NEXT_TO_CURRENCY.search(marked)
+    return scale if is_unit and not _AMOUNT.search(marked) else None
+
+
+@cache
+def is_percentage(text: str) -> bool:
+    """Tell whether a text such as "(Percentage of GDP)" says that unit."""
+    return bool(_PERCENTAGE.search(text))
+
+
+@cache
+def says_scale(text: str, scale: int) -> bool:
+    """Tell whether a label has a scale: "Thousands of soles", or only "Miles"."""
+    words = text.casefold().split()
+    return scale in _take_scales(text)[1] or (
+        len(words) <= 2 and not _SHORT_SCALES[scale].isdisjoint(words)
+    )
+
+
+@cache
+def name_says_scale(name: str, scale: int) -> bool:
+    """Do the same for the name of a table or a column, such as `valor_miles`."""
+    words = name.casefold().split("_")
+    return find_scale_of_name(name) == scale or not _SHORT_SCALES[scale].isdisjoint(
+        words
+    )

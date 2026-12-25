@@ -11,6 +11,7 @@ from xltidy._conversions import Match, Source, find_match, is_blank, is_mark
 from xltidy._units import (
     find_scale,
     find_scale_of_name,
+    find_unit_scale,
     is_title_with_unit,
     is_unit_of,
 )
@@ -39,7 +40,8 @@ _PARENTHESES = "A number in parentheses was read as positive."
 _LOST_ZEROS = "The code lost the zeros on its left."
 _SAVED = (
     "Excel shows these numbers {}, and the table has them as they are saved. A unit "
-    'such as "thousands" in the title may not apply. Check the unit.'
+    'such as "thousands" in the title may not apply. Check the unit, and that '
+    "the table says it."
 )
 _WRONG_UNIT = (
     "The unit is wrong. Excel shows these numbers {}, and the unit of the file is for "
@@ -100,6 +102,8 @@ class _Column:
     lost_scale: list[tuple[_Place, str, str]] = field(default_factory=list)
     # How many of the saved ones say their unit, without the scale of the file.
     with_unit: int = 0
+    # The file says the unit of one of the others, and the table does not.
+    lost_unit: bool = False
     shown: list[tuple[_Place, str, str]] = field(default_factory=list)
 
 
@@ -213,6 +217,8 @@ def _remember(
             column.wrong_unit.append((place, detail, match.change))
         elif _has_right_unit(place, match.divisor, finder):
             column.with_unit += 1
+        elif not column.lost_unit:
+            column.lost_unit = _has_lost_unit(place, match.divisor, finder)
     elif match.scale == "shown":
         column.shown.append((place, detail, match.change))
         if (
@@ -263,13 +269,25 @@ def _has_right_unit(place: _Place, divisor: int, finder: "_Finder") -> bool:
                 ):
                     return True
     words = [word for word in place.column.split("_") if len(word) > 2]
-    sheets = {origin.rpartition("!")[0] for origin in place.value.origins}
     return any(
         is_unit_of(word, text)
-        for sheet in sheets
-        for text in finder.find_units(sheet, divisor)
+        for text in finder.find_units(place.value, divisor)
         for word in words
     )
+
+
+def _has_lost_unit(place: _Place, divisor: int, finder: "_Finder") -> bool:
+    """Tell whether the file says the unit of a saved number, and the table does not.
+
+    Here any label or name is enough, although nobody can know that it is of this value.
+    """
+    texts = finder.find_units(place.value, divisor)
+    if not any(map(find_unit_scale, texts)):
+        return False
+    names = [place.table, *place.values]
+    said = {word for name in names for word in name.split("_") if len(word) > 2}
+    said |= {v.value for v in place.values.values() if isinstance(v.value, str)}
+    return not any(is_unit_of(unit, text) for unit in said for text in texts)
 
 
 def _check_column(column: _Column, report: Report) -> None:
@@ -298,7 +316,11 @@ def _check_column(column: _Column, report: Report) -> None:
         # If all of them say it, the recipe already took the scale out of the unit.
         doubtful = [] if column.with_unit == len(column.saved) else column.saved
         for place, detail, change in doubtful:
-            report.warn(_SAVED.format(change), place.describe(detail))
+            report.warn(
+                _SAVED.format(change),
+                place.describe(detail),
+                is_doubtful=column.lost_unit,
+            )
         for place, detail, change in column.shown:
             # A percentage is usually written as 25 and not as 0.25.
             if change.startswith("divided"):
@@ -324,8 +346,12 @@ class _Finder:
             self._found[origin] = self._find(origin)
         return self._found[origin]
 
-    def find_units(self, sheet: str, divisor: int) -> list[str]:
-        """Return the texts of a sheet that have that scale, such as its title."""
+    def find_units(self, value: Value, divisor: int) -> list[str]:
+        """Return the texts with that scale in the sheets of a value, as a title."""
+        sheets = {origin.rpartition("!")[0] for origin in value.origins}
+        return [text for sheet in sheets for text in self._find_units(sheet, divisor)]
+
+    def _find_units(self, sheet: str, divisor: int) -> list[str]:
         if (sheet, divisor) not in self._units:
             texts = {
                 cell.value: None
