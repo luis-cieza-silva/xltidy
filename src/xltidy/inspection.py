@@ -631,7 +631,11 @@ def _render_sheet(sheet: dict, formats: dict[str, str]) -> list[str]:
             lines.append(f"  ... {hidden['left_out']:,} more hidden blocks")
     if count := sheet.get("sheets_with_this_layout"):
         others = "1 more sheet has" if count == 1 else f"{count} more sheets have"
-        lines.append(f"  {others} this layout. Read this one whole.")
+        # Agents say that they need the figures too, and then read every sheet.
+        lines.append(
+            f"  {others} this layout. Read whole only this one: a recipe copies the "
+            "figures of the others, so you do not need to read them."
+        )
     if sample := sheet.get("sample"):
         if sample["rows_shown"] < sample["visible_rows"]:
             where = (

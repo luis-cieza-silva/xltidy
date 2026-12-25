@@ -17,17 +17,17 @@ Two rules come before everything else:
 
    If the command does not exist, stop and tell the user. Do not install a package with that name from the internet, and do not go on without xltidy.
 
-2. **Look at every sheet.** The summary is only a sample: it shows some rows of a sheet, and 8 cells of each row. Never write a recipe from it alone.
+2. **Read whole one sheet of each layout.** The summary has only a sample of it: some rows, and 8 cells of each row. Never write a recipe from a sample.
 
    ```
    xltidy inspect report.xlsx --ai --sheet "Table 1"
-   xltidy inspect report.xlsx --ai --sheet "Table 1" --range A1:F40
-   xltidy inspect report.xlsx --ai --differences --sheet "Table 2"
    ```
 
-   A long sheet does not fit at once: the last line says which `--range` has the rest. Read it too, because the last rows and columns, notes and hidden content are often there.
+   If it does not fit at once, the last line says which `--range` has the rest. Read it too: notes, the last rows and columns, and hidden content are often there.
 
-   If the summary says `Same layout as "Table 1"`, read `Table 1` whole, and only what changes in the others. If it says `Everything that changes`, you have it all: what is not there is the same, so do not read that sheet again. If it says `Part of what changes`, or only how many changes there are, use `--differences`. `Other figures` are the ranges with different numbers. One loop can read all these sheets, but look at every title, unit, period and mark that changes.
+   **Do not read whole a sheet that says `Same layout as "Table 1"`.** After `Everything that changes` you have all of it: what is not there is the same as in `Table 1`. `Other figures` are ranges where only the numbers are different, and you do not need to see them: the recipe copies them, and `check` compares each one with the file. One loop can read all these sheets, but look at every title, unit, period and mark that changes.
+
+   If it says `Part of what changes`, or only how many changes there are, add `--differences --sheet "Table 2"` to see them all.
 
 3. **Decide the tables** (see below), and then write `recipe.py`.
 

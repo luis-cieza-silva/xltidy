@@ -173,7 +173,7 @@ def test_summary_shows_only_what_changes_in_a_similar_sheet():
     summary = summarize(book)
     first, second, third = render(summary).split("Sheet ")[1:]
 
-    assert "2 more sheets have this layout. Read this one whole." in first
+    assert "2 more sheets have this layout. Read whole only this one" in first
     assert "Sample: 13 of 20 visible rows" in first
     assert second.splitlines()[1:] == [
         '  Same layout as "2001". Everything that changes:',
