@@ -51,8 +51,8 @@ To save the tables, use `xltidy convert` with the same options. Add `--docker` t
 - **Repeat the labels** of groups and titles in every row. A hierarchy uses one column for each level, always the same one: `region`, `store`. A level that a row does not have is empty: `Value(None, sheet.name_origin)`.
 - **One table for each topic.** Sheets with the same structure go in one table, with what makes them different in a column, such as the year in the name of the sheet, or the measure and the unit in the title. Put different topics in different tables.
 - **Totals are not rows.** Declare them with `Total` and discard them. A region is not one more city, and its row without a city is a total too. The same applies to shares that add up, such as a total of 100 %. The exception is a figure that cannot be added up from its parts, such as an average or a growth rate: that is data, so keep it.
-- **Units.** If the unit changes between rows, use a column `unit`. If it is the same for the whole column, it can go in the name: `value_usd`.
-- **Use the number that the file saves, with its own unit.** Excel can save 1234567 and show 1,235 under "thousands of dollars". Then the figure is 1234567 and its unit is dollars, so do not copy "thousands of dollars" from the title: write `Value("dollars", unit)`, where `unit` is the cell of the title, with the word as the file writes it. `inspect` warns about these formats. If the format does not divide the number, the unit of the title applies as it is.
+- **Units.** Every table must say the unit that the file gives. It can be in the title, a header, the label of a row, a heading between the rows or a note below. If the unit changes between rows, use a column `unit`. If it is the same for the whole column, it can go in the name: `value_usd`.
+- **Use the number that the file saves, with its own unit.** Excel can save 1234567 and show 1,235 under "thousands of dollars". Then the figure is 1234567 and its unit is dollars, so do not copy "thousands of dollars" from the title: write `Value("dollars", unit)`, where `unit` is the cell of the title, with the word as the file writes it. `inspect` warns about these formats. If the format does not divide the number, the unit of the title applies as it is: keep `Value("thousands of dollars", unit)`, and not only "dollars".
 - **Do not change figures.** Never add, round, or fill gaps. A mark such as `n.d.` or `...` is not zero: keep it as it is with `sheet.value`, and tell the user, unless the file explains what it means.
 - **Split what is joined.** `2024 (e)` is the year 2024 and the mark `(e)`. Notes that explain marks can go in a table of notes, or be discarded with a reason.
 - **Names** of tables and columns: in the language of the file, about the content, without the year, and with lowercase letters without accents, numbers and `_`: `sales_by_store`, not `Table1` or `sales_2024`. The name of a table has up to 31 characters, the limit of an Excel sheet.
@@ -238,11 +238,13 @@ Each message shows only some examples. Fix the cause, not the examples.
 | `The rest of the column shows that the value was misread.` | Decimal and thousands marks, or day and month, were exchanged |
 | `The unit is wrong. Excel shows these numbers` | The table has the saved number, so take the scale out of its unit: "dollars", and not "thousands of dollars" |
 | `The table cannot be saved in Excel with this name.` | Use a shorter name, up to 31 characters |
+| `The unit is wrong. The file says that these figures are in thousands` | Excel does not divide these numbers, so keep the scale of the file: "thousands of dollars", and not "dollars" |
 | `The unit is wrong. The table has these numbers` | Do not divide the number. Use `cell.value`, with the unit without its scale |
 
 | Warning | What to do |
 |---|---|
-| `Excel shows these numbers` | The unit of the title may not apply to the saved number. Check it |
+| `Excel shows these numbers` | The unit of the title may not apply to the saved number. Check it. If the table does not say any unit, add it without the scale: "dollars" |
+| `The file says that these figures are in thousands` | The table lost its unit. Add a column `unit` that cites the cell that the message shows, or put the unit in the name of the column. If that text is not the unit of these figures, explain it to the user |
 | `The recipe discards numbers. Check the reason.` | If they are totals, declare them. If they are data, add them to a table |
 | `The recipe declares no totals` | If the file has any, declare them. If the message says that it has some, look at the cells that it shows |
 | `These numbers are in no table, but a total of the file includes them.` | A row or a column of data is probably missing, such as a hidden month. Add it. Do not remove the total |
