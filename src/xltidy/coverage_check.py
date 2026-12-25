@@ -7,7 +7,7 @@ whether a reason is right: the report shows the reasons so a person can.
 
 import re
 from collections import Counter
-from collections.abc import Iterable, Iterator
+from collections.abc import Collection, Iterable, Iterator
 from dataclasses import dataclass
 from itertools import groupby
 
@@ -250,7 +250,7 @@ def group_by_sheet(origins: Iterable[str]) -> dict[str, set[Position]]:
     return grouped
 
 
-def find_inside(block: Range, content: set[Position]) -> set[Position]:
+def find_inside(block: Range, content: Collection[Position]) -> set[Position]:
     height = block.last_row - block.first_row + 1
     width = block.last_column - block.first_column + 1
     if height * width > len(content):

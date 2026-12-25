@@ -1,19 +1,21 @@
 """Find what the file says about some figures, and their rows do not.
 
 Each figure is right and cites its cell, but nobody can know what it is: the volume or
-the prices, in soles or in dollars.
+the prices, in soles or in dollars, or of which region.
 """
 
 import re
 import unicodedata
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 
+from openpyxl.utils import get_column_letter
+
 from xltidy._conversions import is_blank, is_mark
 from xltidy._dates import is_period
-from xltidy.book import Book, Cell, CellType, Sheet
-from xltidy.coverage_check import Position
+from xltidy.book import Book, Cell, CellType, CellValue, Range, Sheet
+from xltidy.coverage_check import Position, find_inside
 from xltidy.mark_check import find_mark
 from xltidy.mixed_check import Place, find_figures
 from xltidy.report import Report, quote
@@ -24,19 +26,30 @@ _JOINED = (
     "do not have, such as what is measured or its unit. Add a column with that text, "
     "and cite its cell in each sheet."
 )
+_LOST_GROUP = (
+    "These rows are the parts of a total, and no column says of which one. Add a "
+    "column with its name, such as the region of each city, and cite the cell that has "
+    "it."
+)
+
 _WORD = re.compile(r"[^\W\d_]{2,}")
 # What makes a unit of symbols, such as "S/", "US$", "%" or "kg/ha".
 _SYMBOL = re.compile(r"[$€£¥%/]")
 _PUNCTUATION = ".,;:()[]{}-–—\"'«»“”"
 _NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
 _MIN_PREFIX = 3
+_MAX_PARTS = 3
+# A recipe is not trusted, and no report has so many totals inside others.
+_MAX_LEVELS = 20
 
 
 def check_lost_labels(book: Book, result: Result) -> Report:
     report = Report()
     sheets = {sheet.name: sheet for sheet in book.sheets}
-    for table in result.tables:
-        _check_joined_sheets(_Figures.read(table), sheets, report)
+    tables = [_Figures.read(table) for table in result.tables]
+    for figures in tables:
+        _check_joined_sheets(figures, sheets, report)
+    _check_groups(tables, sheets, result, report)
     return report
 
 
@@ -180,6 +193,185 @@ def _find_terms(text: str) -> set[str]:
         else:
             terms.update(_WORD.findall(piece))
     return {term for term in terms if term.strip("/") and not is_period(term)}
+
+
+# Parts without their group
+
+
+@dataclass(frozen=True, slots=True)
+class _Label:
+    """The text that names a row, and how deep it is in a hierarchy."""
+
+    text: str
+    # Its column, and its indent there.
+    depth: tuple[int, int]
+    coordinate: str
+
+
+class _Line:
+    """The figures of a table that come from one column of the file."""
+
+    def __init__(self, figures: _Figures):
+        self._figures = figures
+        # The row of the table for each row of the file.
+        self.rows: dict[int, int] = {}
+        self._counts: dict[str, Counter[CellValue]] = {}
+
+    def has_group(self, rows: Iterable[int], origin: str) -> bool:
+        """Tell whether those rows cite the name of their group, or have another one.
+
+        It can come from another cell, if they have a label that no other row has.
+        """
+        numbers = {self.rows[row] for row in rows}
+        labels = self._figures.labels
+        table_rows = self._figures.table.rows
+        if all(
+            any(origin in table_rows[number][name].origins for name in labels)
+            for number in numbers
+        ):
+            return True
+        if not self._counts:
+            for name in labels:
+                self._counts[name] = Counter(self._read(name, self.rows.values()))
+        for name, counts in self._counts.items():
+            values = set(self._read(name, numbers))
+            if len(values) == 1 and not is_blank(value := values.pop()):
+                if counts[value] == len(numbers):
+                    return True
+        return False
+
+    def _read(self, name: str, numbers: Iterable[int]) -> Iterator[CellValue]:
+        return (self._figures.table.rows[number][name].value for number in numbers)
+
+
+class _Rows:
+    """The labels of the rows of a sheet."""
+
+    def __init__(self, sheet: Sheet):
+        self._texts: dict[int, list[Cell]] = defaultdict(list)
+        for (row, _), cell in sorted(sheet.cells.items()):
+            if _is_label(cell):
+                self._texts[row].append(cell)
+
+    def find(self, row: int, column: int) -> _Label | None:
+        """Return the label of a figure: the last text on its left."""
+        cells = [cell for cell in self._texts.get(row, ()) if cell.column < column]
+        if not cells:
+            return None
+        cell, text = cells[-1], cells[-1].value
+        spaces = len(text) - len(text.lstrip())
+        depth = cell.column, cell.indent + spaces
+        return _Label(" ".join(text.split()), depth, cell.coordinate)
+
+
+def _check_groups(
+    tables: list[_Figures], sheets: dict[str, Sheet], result: Result, report: Report
+) -> None:
+    """Look for the totals whose parts do not say that they are together.
+
+    Only a hierarchy says that the name of the total is a label of its parts: they have
+    a bigger indent, or are in the next column. "Total" is not one, and a quarter can be
+    known from its months.
+    """
+    used = {place for figures in tables for place in figures.rows}
+    parts = {
+        place: total.parts
+        for total in result.totals
+        for place in _read_places(total.total, sheets)
+        if place not in used
+    }
+    rows = {name: _Rows(sheets[name]) for name in {sheet for sheet, _ in parts}}
+    lines = [_group_by_line(figures) for figures in tables]
+    # How many totals each name has in each table, and the ones without a group.
+    counts: Counter[tuple[int, str]] = Counter()
+    lost: dict[tuple[int, str], list[tuple[Place, list[str]]]] = defaultdict(list)
+    for total in parts:
+        sheet, (row, column) = total
+        name = rows[sheet].find(row, column)
+        found = _find_parts(total, parts, sheets) if name else None
+        if not name or not found:
+            continue
+        for index in range(len(tables)):
+            line = lines[index].get((sheet, column))
+            inside = sorted(found & line.rows.keys()) if line else []
+            if not inside:
+                continue
+            labels = [rows[sheet].find(r, column) for r in inside]
+            if any(label is None or label.depth <= name.depth for label in labels):
+                continue
+            if all(is_period(label.text) for label in labels):
+                continue
+            counts[index, name.text] += 1
+            # The total of everything is not a group.
+            if len(inside) < len(line.rows) and not line.has_group(
+                inside, f"{sheet}!{name.coordinate}"
+            ):
+                lost[index, name.text].append((total, [x.text for x in labels]))
+    for (index, name), totals in lost.items():
+        # A total with other parts than the rest of its row is not a group.
+        if len(totals) * 2 > counts[index, name]:
+            (sheet, (row, column)), labels = min(totals)
+            cell = f"{get_column_letter(column)}{row}"
+            report.warn(
+                _LOST_GROUP,
+                f"Table {quote(tables[index].table.name)}: {_list_names(labels)} are "
+                f"parts of {quote(name)}, such as in {quote(f'{sheet}!{cell}')}",
+                weight=len(totals),
+                is_doubtful=True,
+            )
+
+
+def _group_by_line(figures: _Figures) -> dict[tuple[str, int], _Line]:
+    lines: dict[tuple[str, int], _Line] = {}
+    for (sheet, (row, column)), number in figures.rows.items():
+        line = lines.setdefault((sheet, column), _Line(figures))
+        line.rows[row] = number
+    return lines
+
+
+def _find_parts(
+    total: Place, parts: dict[Place, tuple[str, ...]], sheets: dict[str, Sheet]
+) -> set[int] | None:
+    """Return the rows that a total adds up, also those of the totals inside it.
+
+    There are none if they are not all in its column.
+    """
+    sheet, (_, column) = total
+    seen, found, level = {total}, set(), [total]
+    for _ in range(_MAX_LEVELS):
+        inside = []
+        for origin in (origin for place in level for origin in parts[place]):
+            name, _, cells = origin.rpartition("!")
+            block = Range.parse(cells)
+            if name != sheet or {block.first_column, block.last_column} != {column}:
+                return None
+            for place in _read_places(origin, sheets):
+                if place in parts and place not in seen:
+                    inside.append(place)
+                elif place not in parts:
+                    found.add(place[1][0])
+                seen.add(place)
+        if not inside:
+            return found
+        level = inside
+    return None
+
+
+def _read_places(origin: str, sheets: dict[str, Sheet]) -> Iterator[Place]:
+    """Return the cells with content of a range. The recipe can give a huge one."""
+    sheet, _, cells = origin.rpartition("!")
+    if sheet in sheets:
+        for position in find_inside(Range.parse(cells), sheets[sheet].cells):
+            yield sheet, position
+
+
+def _list_names(names: list[str]) -> str:
+    shown = [quote(name) for name in names[:_MAX_PARTS]]
+    if len(names) > _MAX_PARTS:
+        shown.append(f"{len(names) - _MAX_PARTS:,} more")
+    if len(shown) == 1:
+        return shown[0]
+    return f"{', '.join(shown[:-1])} and {shown[-1]}"
 
 
 def _is_label(cell: Cell) -> bool:
