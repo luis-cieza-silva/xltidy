@@ -22,9 +22,12 @@ Two rules come before everything else:
    ```
    xltidy inspect report.xlsx --ai --sheet "Table 1"
    xltidy inspect report.xlsx --ai --sheet "Table 1" --range A1:F40
+   xltidy inspect report.xlsx --ai --differences --sheet "Table 2"
    ```
 
-   It shows up to 500 cells. Use `--range` to see the rest: the last rows and columns, notes, and hidden content. If several sheets look the same, compare their headers and first column before you use one loop for all.
+   A long sheet does not fit at once: the last line says which `--range` has the rest. Read it too, because the last rows and columns, notes and hidden content are often there.
+
+   If the summary says `Same layout as "Table 1"`, read `Table 1` whole, and only what changes in the others. If it says `Everything that changes`, you have it all: what is not there is the same, so do not read that sheet again. If it says `Part of what changes`, or only how many changes there are, use `--differences`. `Other figures` are the ranges with different numbers. One loop can read all these sheets, but look at every title, unit, period and mark that changes.
 
 3. **Decide the tables** (see below), and then write `recipe.py`.
 

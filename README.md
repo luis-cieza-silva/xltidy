@@ -24,7 +24,16 @@ xltidy inspect report.xlsx --sheet "Table 1" --range A1:F40
 
 `--sheet` takes a name or a position, counting hidden sheets: `1` or `sheet1` is the first, and `-1` or `sheet-1` is the last. If a sheet has a name such as `2005`, the name wins.
 
-It shows up to 500 cells; use `--limit` to change it. If the file cannot be read, the exit code is not zero.
+It shows up to 1,000 cells, or fewer if they are long, and says how to see the rest; use `--limit` to change it. If the file cannot be read, the exit code is not zero.
+
+Reports often repeat a table in many sheets, such as one for each year. `inspect` says which sheets have the same layout, and this shows only what changes between them:
+
+```
+xltidy inspect report.xlsx --differences
+xltidy inspect report.xlsx --differences --sheet "Table 2"
+```
+
+It shows the titles, units, labels, periods, formats and hidden or merged cells that are not the same. Of the figures, it only says in which ranges they change. What it does not mention is the same in both sheets. Two sheets have the same layout if up to about a quarter of the content changes, without counting the figures, and each cell is compared with the one in the same place: if a sheet has one more row in the middle, everything below counts as a change.
 
 xltidy reads `.xlsx` and `.xls` files. If a file is an `.xlsm`, `.xlsb` or `.ods`, or has a password, the error says so and how to get a copy that it can read. It looks at the content, so a wrong extension does not matter.
 
@@ -37,7 +46,7 @@ xltidy inspect report.xlsx --ai
 xltidy check report.xlsx --recipe recipe.py --ai
 ```
 
-It prints exact values and every detail in plain text, including the format of each cell. The summary of `inspect` has a size limit, so it fits in the context of the agent. For programs, `inspect` also has `--json`.
+It prints exact values and every detail in plain text, including the format of each cell. The summary of `inspect` has a size limit, so it fits in the context of the agent, and shows only what changes in the sheets with the same layout as another one. For programs, `inspect` also has `--json`.
 
 ## Use it with an AI agent
 
@@ -227,6 +236,8 @@ xltidy inspect reporte.xlsx --sheet "Cuadro 1" --range A1:F40
 ```
 
 El primer comando resume un `.xlsx` o `.xls`: las hojas, las primeras y últimas filas de una de ellas y avisos sobre lo que podría llevar a datos incorrectos, como filas ocultas, texto del color de su fondo o cifras que Excel muestra divididas entre mil. El segundo muestra las celdas de una hoja o un rango. La hoja se elige por nombre o por posición: `1` o `sheet1` es la primera y `-1` o `sheet-1`, la última. Con `--list-sheets` solo se ve cuántas hojas hay y cuáles son.
+
+Los reportes suelen repetir una tabla en muchas hojas, como una por año. `inspect` dice qué hojas tienen la misma estructura, y con `--differences` muestra solo lo que cambia entre ellas: títulos, unidades, etiquetas, periodos, formatos y celdas ocultas o combinadas. De las cifras, solo dice en qué rangos cambian. Lo que no menciona es igual en las dos hojas.
 
 xltidy lee archivos `.xlsx` y `.xls`. Si el archivo es `.xlsm`, `.xlsb` u `.ods`, o tiene contraseña, el error lo dice y explica cómo obtener una copia que sí pueda leer. Mira el contenido, así que no importa si la extensión está mal.
 
