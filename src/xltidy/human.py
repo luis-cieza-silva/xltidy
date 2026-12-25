@@ -70,7 +70,8 @@ class Screen:
             self.show_end(False, f"Do not use these tables: {count} to correct.")
         elif doubts:
             count = _count(len(doubts), "warning")
-            text = f"Some figures may be wrong: review {count} before using the tables."
+            text = "Some figures or labels may be wrong: "
+            text += f"review {count} before using them."
             self.show_end(True, text, has_doubts=True)
         else:
             self.show_end(True, "The checks found no problems.")

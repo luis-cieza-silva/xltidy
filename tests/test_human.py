@@ -237,7 +237,7 @@ def test_figures_that_are_missing_go_first():
 
     first, _, rest = text.lstrip().partition("\n")
     assert first == (
-        "! Some figures may be wrong: review 1 warning before using the tables."
+        "! Some figures or labels may be wrong: review 1 warning before using them."
     )
     assert rest.index("Please review") < rest.index("Numbers of the file")
     assert "column B ('Jan'), from B2: 2 numbers" in text
