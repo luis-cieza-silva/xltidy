@@ -241,6 +241,18 @@ def test_empty_values():
     assert "which has 'Region'" in report.render()
 
 
+@pytest.mark.parametrize("origin", ["sheet:2023", "file:report 2024.xlsx"])
+def test_an_empty_value_without_a_cell(origin):
+    """The file has nothing to cite for the city of a region."""
+    book = make_book({"A1": "Region"}, name="2023")
+
+    report = check(book, (None, origin))
+    assert report.passed and not report.warnings
+    # Another cell of the value still counts, and the name must be right.
+    assert "which has 'Region'" in check(book, (None, [origin, "2023!A1"])).render()
+    assert not check(book, (None, f"{origin}x")).passed
+
+
 def test_merged_cells():
     book = make_book({"A1": "Group", "C2": 5})
     book.sheets[0].merged = [Range(1, 1, 1, 3)]

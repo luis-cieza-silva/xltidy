@@ -1,7 +1,7 @@
 import pytest
 
 from xltidy._dates import is_period
-from xltidy.label_check import _HIDDEN_NUMBER, _PERIODS, check_labels
+from xltidy.label_check import _HIDDEN_NUMBER, _PERIODS, _SAME_NUMBERS, check_labels
 from xltidy.recipe import Result, Table, Value
 
 from .test_coverage_check import make_sheet
@@ -151,3 +151,97 @@ def test_numbers_that_can_be_labels(options):
 )
 def test_headers_that_are_a_period(content, expected):
     assert is_period(content) == expected
+
+
+CITIES = [
+    ["Code", "City", "People", 2022, 2023],
+    [1501, "Lima", 9811321, 530, 561],
+    [1502, "Ica", 850765, 120, 2010],
+    [1503, "Tacna", 329332, 77, 81],
+]
+
+
+def make_cities(name, columns, letters="DE"):
+    """Make a row for each figure. A column has the letter of its cells, or None."""
+
+    def read(letter, number):
+        return Value(
+            CITIES[number - 1]["ABCDE".index(letter)], f"Data!{letter}{number}"
+        )
+
+    rows = []
+    for number in (2, 3, 4):
+        for letter in letters:
+            row = {
+                column: read(letter if source == "own" else source, number)
+                if source
+                else Value(None, "sheet:Data")
+                for column, source in columns.items()
+            }
+            rows.append(row | {"year": read(letter, 1), "sales": read(letter, number)})
+    return Table(name, rows)
+
+
+def check_cities(*tables):
+    return check_labels(make_book(make_sheet(CITIES)), Result(list(tables)))
+
+
+@pytest.mark.parametrize(
+    ("columns", "expected"),
+    [
+        # The figure of the first year in every row, as in sheet.value(row, 4).
+        ({"city": "B", "area": "D"}, "'area' and 'sales', such as 'Data!D2'"),
+        # The figure of the same row.
+        ({"city": "B", "area": "own"}, "'area' and 'sales', such as 'Data!D2'"),
+        (
+            {"area": "D", "city": "B", "unit": "D"},
+            "'area', 'unit' and 'sales', such as 'Data!D2'",
+        ),
+    ],
+)
+def test_a_label_that_is_a_figure_is_a_doubt(columns, expected):
+    report = check_cities(make_cities("t", columns))
+
+    assert report.passed and report.has_doubts
+    assert report.warnings[_SAME_NUMBERS].examples == [f"Table 't': {expected}"]
+
+
+def test_a_label_with_some_figures_is_a_doubt():
+    """Most rows have no number there, and the numbers that there are, are figures."""
+    table = make_cities("t", {"city": "B", "area": "own"})
+    for row in table.rows[1:]:
+        row["area"] = Value(None, "sheet:Data")
+
+    assert check_cities(table).has_doubts
+
+
+@pytest.mark.parametrize(
+    "tables",
+    [
+        [make_cities("t", {"city": "B", "area": None})],
+        # Numbers that are labels, also if another table has them as figures.
+        [make_cities("t", {"code": "A", "people": "C"})],
+        [
+            make_cities("t", {"code": "A"}),
+            Table(
+                "cities",
+                [
+                    {
+                        "code": Value(CITIES[n - 1][0], f"Data!A{n}"),
+                        "people": Value(CITIES[n - 1][2], f"Data!C{n}"),
+                    }
+                    for n in (2, 3, 4)
+                ],
+            ),
+        ],
+    ],
+)
+def test_other_numbers_are_labels(tables):
+    assert not check_cities(*tables).warnings
+
+
+def test_a_year_can_be_in_two_columns():
+    table = make_cities("t", {"city": "B"})
+    rows = [{**row, "first_year": row["year"]} for row in table.rows]
+
+    assert not check_cities(Table("t", rows)).warnings

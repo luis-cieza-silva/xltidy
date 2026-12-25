@@ -83,7 +83,7 @@ def check_mixed_totals(result: Result) -> Report:
         for position in positions
     }
     for table in result.tables:
-        places = _find_figures(table)
+        places = find_figures(table)
         columns = {column for column, _ in places}
         labels = {
             name: [_read_label(row[name]) for row in table.rows]
@@ -104,7 +104,7 @@ def check_mixed_totals(result: Result) -> Report:
     return report
 
 
-def _find_figures(table: Table) -> dict[Figure, Place]:
+def find_figures(table: Table) -> dict[Figure, Place]:
     """Return the cell of each figure of the table.
 
     Most cells of a column of figures are in one row. A label, such as a year, is in
@@ -116,7 +116,7 @@ def _find_figures(table: Table) -> dict[Figure, Place]:
         for number, row in enumerate(table.rows):
             value = row[name]
             filled += not is_blank(value.value)
-            if isinstance(value.value, int | float) and (place := _locate(value)):
+            if isinstance(value.value, int | float) and (place := locate(value)):
                 places[name, number] = place
         is_repeated = len(set(places.values())) * 2 <= len(places)
         if len(places) * 2 > filled and not is_repeated:
@@ -128,7 +128,7 @@ def _read_label(value: Value) -> CellValue:
     return None if is_blank(value.value) else value.value
 
 
-def _locate(value: Value) -> Place | None:
+def locate(value: Value) -> Place | None:
     """Return the cell of a value, if it comes only from one."""
     if isinstance(value.value, bool) or len(value.origins) != 1:
         return None
