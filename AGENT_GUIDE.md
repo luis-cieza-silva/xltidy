@@ -17,14 +17,17 @@ Two rules come before everything else:
 
    If the command does not exist, stop and tell the user. Do not install a package with that name from the internet, and do not go on without xltidy.
 
-2. **Look at every sheet.** The summary is only a sample: it shows some rows of a sheet, and 8 cells of each row. Never write a recipe from it alone.
+2. **Read whole every sheet that does not say `Same layout as`.** The summary has only a sample of it: some rows, and 8 cells of each row. Never write a recipe from a sample.
 
    ```
    xltidy inspect report.xlsx --ai --sheet "Table 1"
-   xltidy inspect report.xlsx --ai --sheet "Table 1" --range A1:F40
    ```
 
-   It shows up to 500 cells. Use `--range` to see the rest: the last rows and columns, notes, and hidden content. If several sheets look the same, compare their headers and first column before you use one loop for all.
+   If it does not fit at once, the last line says which `--range` has the rest. Read it too: notes, the last rows and columns, and hidden content are often there.
+
+   **Do not read whole a sheet that says `Same layout as "Table 1"`.** After `Everything that changes` you have all of it: what is not there is the same as in `Table 1`. `Other figures` are ranges where only the numbers are different, and you do not need to see them: the recipe copies them, and `check` compares each one with the file. One loop can read all these sheets, but look at every title, unit, period and mark that changes.
+
+   If it says `Part of what changes`, or only how many changes there are, add `--differences --sheet "Table 2"` to see them all.
 
 3. **Decide the tables** (see below), and then write `recipe.py`.
 
@@ -36,7 +39,7 @@ Two rules come before everything else:
 
 5. **Read the warnings.** They do not stop you, but each one needs a reason. If the result says `Some figures may be wrong`, correct the recipe, or explain to the user why the figures are right.
 
-6. **Compare figures with the file yourself.** The check cannot tell if a figure is under the wrong label, such as the figure of one region in the row of another. Take about 10 figures and look at each one and all its labels with `--range`: the first, the last, the newest period, the deepest level, and a hidden one if there are any.
+6. **Compare figures with the file yourself.** The check cannot tell if a figure is under the wrong label, such as the figure of one region in the row of another. Take about 10 figures and look at each one and all its labels with `--range`: the first, the last, the newest period, the deepest level, a hidden one if there are any, and some from the sheets that you did not read whole.
 
 7. **Report.** Say which tables you made, what you discarded and why, and every doubt.
 

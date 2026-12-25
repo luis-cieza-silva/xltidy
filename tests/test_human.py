@@ -14,7 +14,13 @@ from xltidy.checks import DOUBTS, run_checks
 from xltidy.cli import app
 from xltidy.detect import FileType
 from xltidy.human import Screen
-from xltidy.inspection import list_sheets, show_cells, summarize
+from xltidy.inspection import (
+    list_sheets,
+    render,
+    show_cells,
+    show_differences,
+    summarize,
+)
 from xltidy.recipe import Discard, Result, Table, Total, Value
 
 from .test_coverage_check import make_sheet
@@ -293,9 +299,13 @@ def test_texts_cannot_add_styles_or_control_the_terminal():
     book.sheets[0].name = "Data"
     checked = run_checks(book, result)
 
+    book.sheets.append(make_sheet([[bad], [f"{bad}2"], *[["same"]] * 9], bad))
+    book.sheets.append(make_sheet([[bad], [f"{bad}3"], *[["same"]] * 9], f"{bad}4"))
+
     def show(screen):
         screen.show_checked(checked)
         screen.show_summary(summarize(book), list_sheets(book), bad)
+        screen.show_text(render(show_differences(book)))
 
     text = draw(show, width=200)
 

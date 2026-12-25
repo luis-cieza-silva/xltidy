@@ -3,6 +3,7 @@ import re
 import shlex
 
 import pytest
+from openpyxl import Workbook
 from typer.testing import CliRunner
 
 from xltidy.cli import app
@@ -120,10 +121,36 @@ def test_inspect_lists_the_sheets(xlsx_file):
     assert json.loads(data.stdout)["count"] == 1
 
 
-def test_inspect_does_not_ignore_options_that_do_not_go_together(xlsx_file):
-    result = runner.invoke(
-        app, ["inspect", str(xlsx_file), "--list-sheets", "--sheet", "1"]
-    )
+@pytest.mark.parametrize("view", [[], ["--ai"], ["--json"]])
+def test_inspect_prints_the_differences(tmp_path, view):
+    workbook = Workbook()
+    for name in ("North", "South"):
+        sheet = workbook.active if name == "North" else workbook.create_sheet()
+        sheet.title = name
+        for row in range(1, 20):
+            sheet.append([f"Store {row}", row])
+        sheet["A1"] = f"Sales in the {name}"
+    file = tmp_path / "report.xlsx"
+    workbook.save(file)
+
+    result = runner.invoke(app, ["inspect", str(file), "--differences", *view])
+
+    assert result.exit_code == 0
+    assert "Sales in the South" in result.stdout
+    assert "Sales in the North" not in result.stdout
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        ["--list-sheets", "--sheet", "1"],
+        ["--list-sheets", "--differences"],
+        ["--differences", "--range", "A1"],
+        ["--differences", "--sheet", "1", "--limit", "5"],
+    ],
+)
+def test_inspect_does_not_ignore_options_that_do_not_go_together(xlsx_file, options):
+    result = runner.invoke(app, ["inspect", str(xlsx_file), *options])
 
     assert result.exit_code == 1
     assert "cannot be used with" in result.stderr

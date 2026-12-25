@@ -15,6 +15,7 @@ from xltidy.inspection import (
     list_sheets,
     render,
     show_cells,
+    show_differences,
     summarize,
 )
 from xltidy.read import read_book
@@ -80,7 +81,7 @@ def inspect(
         typer.Option(
             min=1,
             help="Most cells to show in a sheet or range. "
-            f"It is {DEFAULT_CELL_LIMIT} by default.",
+            f"By default it is {DEFAULT_CELL_LIMIT:,}, or fewer if they are long.",
         ),
     ] = None,
     only_sheets: Annotated[
@@ -89,6 +90,15 @@ def inspect(
             "--list-sheets",
             metavar=_FLAG,
             help="Show only how many sheets it has and which.",
+        ),
+    ] = False,
+    differences: Annotated[
+        bool,
+        typer.Option(
+            "--differences",
+            metavar=_FLAG,
+            help="Show only what changes in the sheets that have the layout of "
+            "another one. Add --sheet to see only one.",
         ),
     ] = False,
     for_ai: _ForAI = False,
@@ -106,15 +116,21 @@ def inspect(
             raise RequestError(
                 "--list-sheets cannot be used with --sheet, --range or --limit."
             )
+        if differences and (only_sheets or cell_range is not None or limit):
+            raise RequestError(
+                "--differences cannot be used with --list-sheets, --range or --limit."
+            )
         if for_ai and as_json:
             raise RequestError("Use --ai or --json, not both.")
         book = read_book(file)
         if only_sheets:
             result = list_sheets(book)
+        elif differences:
+            result = show_differences(book, sheet)
         elif not has_cell_options:
             result = summarize(book)
         else:
-            result = show_cells(book, sheet, cell_range, limit or DEFAULT_CELL_LIMIT)
+            result = show_cells(book, sheet, cell_range, limit)
     except (ReadError, RequestError) as error:
         typer.echo(f"Error: {error}", err=True)
         raise typer.Exit(code=1) from error
@@ -124,6 +140,8 @@ def inspect(
         typer.echo(render(result))
     elif only_sheets:
         Screen().show_sheets(result)
+    elif differences:
+        Screen().show_text(render(result))
     elif has_cell_options:
         Screen().show_sheet(result)
     else:

@@ -6,31 +6,46 @@ text, so both outputs always say the same.
 
 import json
 import re
+from bisect import bisect_right
+from collections import Counter
 from collections.abc import Iterable
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import date, datetime, time, timedelta
+from string import ascii_uppercase, digits
 
-from openpyxl.utils import get_column_letter, range_boundaries
+from openpyxl.utils import (
+    column_index_from_string,
+    get_column_letter,
+    range_boundaries,
+)
 
 from xltidy._conversions import is_blank
 from xltidy._shared import is_invisible
 from xltidy.book import Book, BookWarning, Cell, CellType, Range, Sheet
 from xltidy.hidden import HiddenBlock, find_hidden, join_consecutive
+from xltidy.similar_sheets import Change, Kind, compare_sheets, find_similar
 
-DEFAULT_CELL_LIMIT = 500
-# About 4,000 tokens.
-_MAX_SUMMARY_SIZE = 12_000
+DEFAULT_CELL_LIMIT = 1_000
+# In characters, about 5,000 tokens. Many agents cut a longer output.
+_MAX_SIZE = 12_000
 # Rows shown from the top and the bottom of each sheet, from more to less detail.
-# The bottom is where notes, sources and totals usually are.
-_SAMPLE_SIZES = [(10, 3), (6, 2), (4, 1), (2, 0), (0, 0)]
+# The bottom is where notes, sources and totals usually are. The last number is how many
+# changes to show, if the sheet has the layout of another one.
+_SAMPLE_SIZES = [(10, 3, 40), (6, 2, 20), (4, 1, 10), (2, 0, 5), (0, 0, 0)]
 _MAX_SAMPLE_CELLS_PER_ROW = 8
 _MAX_SAMPLE_TEXT = 100
 _MAX_LISTED = 10
 _MAX_LISTED_IN_DETAIL = 100
 _MAX_EXAMPLES = 5
+# With fewer cells, the marks are shorter next to each one.
+_MIN_SHARED_MARKS = 3
 
 # "3", "-1", "sheet3" or "sheet-1".
 _SHEET_POSITION = re.compile(r"(?:sheet)?(-?\d+)", re.IGNORECASE)
+
+
+# The sheets with the layout of another one, by name: that one, and what changes.
+_Changes = dict[str, tuple[Sheet, list[Change]]]
 
 
 class RequestError(Exception):
@@ -38,13 +53,27 @@ class RequestError(Exception):
 
 
 def summarize(book: Book) -> dict:
-    """Describe every sheet, with a sample of its cells."""
+    """Describe every sheet, with a sample of its cells.
 
-    def describe(sheet: Sheet, size: tuple[int, int]) -> dict:
-        return _describe(sheet) | _sample(sheet, *size)
+    If a sheet has the layout of another one, show what changes and not a sample.
+    """
+    changes = _find_changes(book)
+    followers = Counter(base.name for base, _ in changes.values())
+
+    def describe(sheet: Sheet, size: tuple[int, int, int]) -> dict:
+        head, tail, max_changes = size
+        if sheet.name in changes:
+            is_whole = size == _SAMPLE_SIZES[0]
+            limits = () if is_whole else (_MAX_LISTED, _MAX_SAMPLE_TEXT)
+            described = _describe_changes(*changes[sheet.name], max_changes, *limits)
+        else:
+            described = _sample(sheet, head, tail)
+            if count := followers[sheet.name]:
+                described["sheets_with_this_layout"] = count
+        return _describe(sheet) | described
 
     def fits() -> bool:
-        return len(render(summary)) <= _MAX_SUMMARY_SIZE
+        return len(render(summary)) <= _MAX_SIZE
 
     summary = {
         "file": book.name,
@@ -61,22 +90,111 @@ def summarize(book: Book) -> dict:
             {"name": sheet.name, "position": sheet.position} for sheet in book.sheets
         ]
         summary["omitted"] = (
-            "There are too many sheets to describe here. Use --sheet NAME to see one."
+            "There are too many sheets to describe here. Use --sheet NAME to see one, "
+            "and --list-sheets to see which ones have the same layout."
         )
         return summary
 
-    # Use the space left for the first sheets: the others are often similar.
-    for index, sheet in enumerate(book.sheets):
-        smaller = summary["sheets"][index]
-        summary["sheets"][index] = describe(sheet, _SAMPLE_SIZES[0])
-        if not fits():
-            summary["sheets"][index] = smaller
-            break
+    # Use the space left first to show all that changes in the sheets where it is
+    # little, and then for longer samples of the others.
+    most = _SAMPLE_SIZES[0][2]
+    few = {name for name, (_, found) in changes.items() if len(found) <= most}
+    whole = {sheet.name for sheet in book.sheets if sheet.name not in changes}
+    for names in (few, whole):
+        for index, sheet in enumerate(book.sheets):
+            if sheet.name not in names:
+                continue
+            smaller = summary["sheets"][index]
+            summary["sheets"][index] = describe(sheet, _SAMPLE_SIZES[0])
+            if not fits():
+                summary["sheets"][index] = smaller
+                break
     return summary
+
+
+def show_differences(book: Book, sheet_name: str | None = None) -> dict:
+    """Describe everything that changes in the sheets with the layout of another one."""
+    changes = _find_changes(book)
+    if not changes:
+        raise RequestError(
+            "No sheet has the same layout as another one. Use --sheet NAME to see each."
+        )
+    notices, sheets = [], [s for s in book.sheets if s.name in changes]
+    if sheet_name is not None:
+        sheet, notices = _find_sheet(book, sheet_name)
+        if sheet.name not in changes:
+            raise RequestError(
+                f"The sheet {sheet.name!r} is not compared with another one. Use "
+                f"--sheet {_quote(sheet.name)} without --differences to see its cells."
+            )
+        sheets = [sheet]
+
+    result = {
+        "file": book.name,
+        "type": str(book.file_type),
+        "warnings": _group_warnings(notices),
+        "only_differences": True,
+        "sheets": [],
+    }
+    for number, sheet in enumerate(sheets):
+        described = _describe(sheet) | _describe_changes(*changes[sheet.name])
+        result["sheets"].append(described)
+        if len(render(result)) > _MAX_SIZE:
+            result["sheets"].pop()
+            if not number:
+                result["sheets"].append(_fit_changes(result, sheet, changes))
+                number = 1
+            if number == len(sheets):
+                break
+            names = ", ".join(_quote(s.name) for s in sheets[number:])
+            result["omitted"] = (
+                f"Showing {number} of {len(sheets)} sheets. Use --differences --sheet "
+                f"NAME to see each of the others: {names}."
+            )
+            break
+    return result
+
+
+def _fit_changes(result: dict, sheet: Sheet, changes: _Changes) -> dict:
+    """Describe the changes of a sheet that has too many, and where the rest are."""
+    base, found = changes[sheet.name]
+    # The ranges are short, and they say where the table is.
+    ranges = [change for change in found if change.kind is not Kind.VALUE]
+    values = [change for change in found if change.kind is Kind.VALUE]
+    used = sheet.used_range
+
+    def describe(count: int, max_places: int | None) -> dict:
+        shown = values[: max(0, count - len(ranges))] + ranges[:count]
+        described = _describe_changes(base, shown, None, max_places)
+        left_out = values[max(0, count - len(ranges)) :]
+        first_row = used.first_row
+        if left_out and count >= len(ranges) and max_places is None:
+            first_row = _find_row(left_out[0].places[0])
+        described["changes"]["left_out"] = len(found) - len(shown)
+        described["changes"]["rest"] = str(replace(used, first_row=first_row))
+        return _describe(sheet) | described
+
+    def measure(count: int, max_places: int | None) -> int:
+        return len(render(result | {"sheets": [describe(count, max_places)]}))
+
+    # Do not cut a row in half: whoever goes on from the next one would not know it.
+    ends = [
+        len(ranges) + n
+        for n in range(1, len(values))
+        if _find_row(values[n].places[0]) != _find_row(values[n - 1].places[0])
+    ]
+    ends = [*range(1, len(ranges) + 1), *ends, len(found)]
+    for max_places in (None, _MAX_LISTED):
+        fitting = bisect_right(ends, _MAX_SIZE, key=lambda n: measure(n, max_places))
+        count = ends[max(0, fitting - 1)]
+        if count >= len(ranges):
+            break
+    return describe(count, max_places)
 
 
 def list_sheets(book: Book) -> dict:
     """Describe only how many sheets there are, and the basics of each one."""
+    similar = find_similar(book.sheets)
     return {
         "file": book.name,
         "type": str(book.file_type),
@@ -90,6 +208,7 @@ def list_sheets(book: Book) -> dict:
                 "used_range": str(sheet.used_range) if sheet.used_range else None,
                 "cells_with_content": len(sheet.cells),
             }
+            | _name_layout(similar.get(sheet.name))
             for sheet in book.sheets
         ],
     }
@@ -99,9 +218,12 @@ def show_cells(
     book: Book,
     sheet_name: str | None,
     cell_range: str | None,
-    limit: int = DEFAULT_CELL_LIMIT,
+    limit: int | None = None,
 ) -> dict:
-    """Describe one sheet, with all the cells in the range up to the limit."""
+    """Describe one sheet, with all the cells in the range up to the limit.
+
+    Without a limit, the text has a maximum size too.
+    """
     sheet, notices = _find_sheet(book, sheet_name)
     if cell_range is None:
         block = sheet.used_range
@@ -112,34 +234,45 @@ def show_cells(
         for position, cell in sorted(sheet.cells.items())
         if block is not None and position in block
     ]
-    shown = cells[:limit]
-    if len(cells) > limit and shown[0].row != cells[limit].row:
-        # Do not cut a row in half, unless it is the only one.
-        shown = [cell for cell in shown if cell.row != cells[limit].row]
-
-    result = {
+    basics = {
         "file": book.name,
         "type": str(book.file_type),
         "warnings": _group_warnings([*notices, *book.warnings], sheet),
         "sheets": [_describe(sheet, max_listed=_MAX_LISTED_IN_DETAIL)],
         "range": str(block) if block else None,
-        "cells": [
-            _describe_cell(cell) | ({"hidden": True} if sheet.is_hidden(cell) else {})
-            for cell in shown
-        ],
     }
-    if len(shown) < len(cells):
-        rest = cells[len(shown)]
-        options = f"--limit {len(cells)} to see all"
-        if rest.row != shown[-1].row:
-            next_range = Range(
-                rest.row, block.first_column, block.last_row, block.last_column
+
+    def show(count: int) -> dict:
+        shown = cells[:count]
+        result = basics | {
+            "cells": [
+                _describe_cell(cell)
+                | ({"hidden": True} if sheet.is_hidden(cell) else {})
+                for cell in shown
+            ],
+        }
+        if len(shown) < len(cells):
+            rest = cells[len(shown)]
+            options = f"--limit {len(cells)} to see all"
+            if rest.row != shown[-1].row:
+                next_range = Range(
+                    rest.row, block.first_column, block.last_row, block.last_column
+                )
+                options = f"--range {next_range} to see the rest, or {options}"
+            result["omitted"] = (
+                f"Showing {len(shown):,} of {_count_cells(len(cells))}. Use {options}."
             )
-            options = f"--range {next_range} to see the rest, or {options}"
-        result["omitted"] = (
-            f"Showing {len(shown):,} of {_count_cells(len(cells))}. Use {options}."
-        )
-    return result
+        return result
+
+    most = min(len(cells), limit or DEFAULT_CELL_LIMIT)
+    # Do not cut a row in half, unless it is the only one.
+    ends = [n for n in range(1, most) if cells[n].row != cells[n - 1].row]
+    if most == len(cells) or not ends or cells[most].row != cells[most - 1].row:
+        ends.append(most)
+    if limit is None:
+        fitting = bisect_right(ends, _MAX_SIZE, key=lambda n: len(render(show(n))))
+        ends = ends[: max(1, fitting)]
+    return show(ends[-1])
 
 
 def render(data: dict) -> str:
@@ -149,7 +282,9 @@ def render(data: dict) -> str:
     formats = _name_formats(data)
     count = len(data["sheets"])
     lines = [f"{data['file']} ({data['type']})"]
-    if "cells" not in data:
+    if "only_differences" in data:
+        lines[0] += ", only what changes between the sheets with the same layout"
+    elif "cells" not in data:
         lines[0] += f", {count} {'sheet' if count == 1 else 'sheets'}"
     for warning in data["warnings"]:
         lines.append(f"Warning: {warning['message']}")
@@ -274,6 +409,51 @@ def _describe(sheet: Sheet, max_listed: int = _MAX_LISTED) -> dict:
             "shown": [asdict(block) for block in blocks[:max_listed]],
             "left_out": max(0, len(blocks) - max_listed),
         }
+    return description
+
+
+def _find_changes(book: Book) -> _Changes:
+    similar = find_similar(book.sheets)
+    return {
+        sheet.name: (base, compare_sheets(base, sheet))
+        for sheet in book.sheets
+        if (base := similar.get(sheet.name))
+    }
+
+
+def _name_layout(base: Sheet | None) -> dict:
+    return {"same_layout_as": base.name} if base else {}
+
+
+def _describe_changes(
+    base: Sheet,
+    changes: list[Change],
+    max_changes: int | None = None,
+    max_places: int | None = None,
+    max_text: int | None = None,
+) -> dict:
+    """Describe what changes in a sheet, with all of it if there are no limits."""
+    shown = changes[:max_changes]
+    return _name_layout(base) | {
+        "changes": {
+            "shown": [
+                {"change": str(change.kind), "cells": _some(change.places, max_places)}
+                | _describe_common(change, max_text)
+                for change in shown
+            ],
+            "left_out": len(changes) - len(shown),
+        }
+    }
+
+
+def _describe_common(change: Change, max_text: int | None) -> dict:
+    """Describe what is the same in all the cells of a change."""
+    if change.cell is None:
+        return {}
+    description = _describe_cell(change.cell, max_text)
+    del description["cell"]
+    if change.kind is Kind.MARKS:
+        del description["value"], description["type"]
     return description
 
 
@@ -416,9 +596,10 @@ def _group_warnings(
     return list(groups.values())
 
 
-def _some(items: Iterable[str], limit: int) -> dict:
+def _some(items: Iterable[str], limit: int | None) -> dict:
     items = list(items)
-    return {"shown": items[:limit], "left_out": max(0, len(items) - limit)}
+    shown = items[:limit]
+    return {"shown": shown, "left_out": len(items) - len(shown)}
 
 
 def _join_consecutive(numbers: set[int], name) -> list[str]:
@@ -434,6 +615,7 @@ def _name_formats(data: dict) -> dict[str, str]:
     cells = list(data.get("cells", []))
     for sheet in data["sheets"]:
         cells += sheet.get("sample", {}).get("cells", [])
+        cells += sheet.get("changes", {}).get("shown", [])
     codes = dict.fromkeys(c["number_format"] for c in cells if "number_format" in c)
     return {code: f"f{number}" for number, code in enumerate(codes, start=1)}
 
@@ -448,10 +630,11 @@ def _render_list(data: dict) -> str:
             content = "chart"
         elif not sheet["used_range"]:
             content = "empty"
-        hidden = "" if sheet["visibility"] == "visible" else f", {sheet['visibility']}"
-        lines.append(
-            f"  {sheet['position']}: {_quote(sheet['name'])}, {content}{hidden}"
-        )
+        if sheet["visibility"] != "visible":
+            content += f", {sheet['visibility']}"
+        if "same_layout_as" in sheet:
+            content += f", same layout as {_quote(sheet['same_layout_as'])}"
+        lines.append(f"  {sheet['position']}: {_quote(sheet['name'])}, {content}")
     return "\n".join(lines)
 
 
@@ -492,6 +675,13 @@ def _render_sheet(sheet: dict, formats: dict[str, str]) -> list[str]:
             lines.append(f"  Hidden content: {HiddenBlock(**block).describe()}")
         if hidden["left_out"]:
             lines.append(f"  ... {hidden['left_out']:,} more hidden blocks")
+    if count := sheet.get("sheets_with_this_layout"):
+        others = "1 more sheet has" if count == 1 else f"{count} more sheets have"
+        # Agents say that they need the figures too, and then read every sheet.
+        lines.append(
+            f"  {others} this layout. Read whole only this one: a recipe copies the "
+            "figures of the others, so you do not need to read them."
+        )
     if sample := sheet.get("sample"):
         if sample["rows_shown"] < sample["visible_rows"]:
             where = (
@@ -504,31 +694,117 @@ def _render_sheet(sheet: dict, formats: dict[str, str]) -> list[str]:
                 f"rows{where}. Use --sheet {_quote(sheet['name'])} to see all."
             )
         lines += _render_rows(sample["cells"], formats, sample["cells_left_out"])
+    if "changes" in sheet:
+        lines += _render_changes(sheet, formats)
     return lines
+
+
+def _render_changes(sheet: dict, formats: dict[str, str]) -> list[str]:
+    base, changes = _quote(sheet["same_layout_as"]), sheet["changes"]
+    command = f"Use --differences --sheet {_quote(sheet['name'])} to see"
+    if not changes["shown"]:
+        if not changes["left_out"]:
+            return [f"  Same layout and content as {base}."]
+        count = _count_changes(changes["left_out"])
+        return [f"  Same layout as {base}, with {count}. {command} them."]
+
+    lines, row = [], None
+    for change in changes["shown"]:
+        where, kind = _listed(change["cells"]), change["change"]
+        if kind == Kind.VALUE:
+            text = _render_cell(change | {"cell": where}, formats)
+            # One line for each row, as in the cells of a sheet.
+            if row and row == _find_row(change["cells"]["shown"][0]):
+                lines[-1] += f" | {text}"
+                continue
+            row = _find_row(change["cells"]["shown"][0])
+        else:
+            text, row = f"{kind[0].upper()}{kind[1:]}: {where}", None
+            if kind == Kind.MARKS:
+                marks = ", ".join(_name_marks(change, formats)) or "no marks"
+                text = f"[{marks}] in {where}"
+        lines.append(f"    {text}")
+
+    is_complete = not (changes["left_out"] or "rest" in changes) and not any(
+        change["cells"]["left_out"] or "characters_left_out" in change
+        for change in changes["shown"]
+    )
+    if is_complete:
+        return [f"  Same layout as {base}. Everything that changes:", *lines]
+    if "rest" in changes:
+        command = (
+            f"Use --sheet {_quote(sheet['name'])} --range {changes['rest']} to see"
+        )
+    if left_out := changes["left_out"]:
+        command = f"{_count_changes(left_out)} more. {command}"
+    return [
+        f"  Same layout as {base}. Part of what changes:",
+        *lines,
+        f"    {command} everything.",
+    ]
+
+
+def _count_changes(count: int) -> str:
+    return "1 change" if count == 1 else f"{count:,} changes"
+
+
+def _find_row(place: str) -> int:
+    """Return 9 for "B9" or "B9:T35"."""
+    return int(place.split(":")[0].lstrip(ascii_uppercase))
 
 
 def _render_rows(
     cells: list[dict], formats: dict[str, str], left_out: dict[str, int] | None = None
 ) -> list[str]:
-    rows: dict[str, list[str]] = {}
+    rows: dict[int, list[dict]] = {}
     for cell in cells:
-        number = cell["cell"].lstrip("ABCDEFGHIJKLMNOPQRSTUVWXYZ")
-        rows.setdefault(number, []).append(_render_cell(cell, formats))
+        rows.setdefault(_find_row(cell["cell"]), []).append(cell)
     lines = []
     for number, row in rows.items():
-        more = (left_out or {}).get(number)
-        lines.append(
-            "  " + " | ".join(row) + (f" | +{_count_cells(more)}" if more else "")
-        )
+        texts = _render_row(row, formats)
+        if more := (left_out or {}).get(str(number)):
+            texts.append(f"+{_count_cells(more)}")
+        lines.append("  " + " | ".join(texts))
     return lines
 
 
-def _render_cell(cell: dict, formats: dict[str, str]) -> str:
+def _render_row(row: list[dict], formats: dict[str, str]) -> list[str]:
+    """Write each cell with its marks, or once at the end if many cells share them."""
+
+    def find_column(cell: dict) -> int:
+        return column_index_from_string(cell["cell"].rstrip(digits))
+
+    runs: list[tuple[list[str], list[dict]]] = []
+    for cell in row:
+        marks = _name_marks(cell, formats)
+        if runs and marks == runs[-1][0]:
+            run = runs[-1][1]
+            # A range must not cover a cell that is not here, such as a hidden one.
+            if find_column(cell) == find_column(run[-1]) + 1:
+                run.append(cell)
+                continue
+        runs.append((marks, [cell]))
+    texts, shared = [], []
+    for marks, run in runs:
+        is_shared = bool(marks) and len(run) >= _MIN_SHARED_MARKS
+        texts += [_render_cell(cell, formats, with_marks=not is_shared) for cell in run]
+        if is_shared:
+            where = f"{run[0]['cell']}:{run[-1]['cell']}"
+            shared.append(f"[{', '.join(marks)}] in {where}")
+    return texts + shared
+
+
+def _render_cell(cell: dict, formats: dict[str, str], *, with_marks=True) -> str:
     value = cell["value"]
     if cell["type"] == CellType.TEXT:
         value = _quote(value)
     elif cell["type"] == CellType.NOT_CALCULATED:
         value = "not calculated"
+    marks = _name_marks(cell, formats) if with_marks else []
+    return f"{cell['cell']} {value}" + (f" [{', '.join(marks)}]" if marks else "")
+
+
+def _name_marks(cell: dict, formats: dict[str, str]) -> list[str]:
     marks = []
     if "characters_left_out" in cell:
         marks.append(f"+{cell['characters_left_out']} characters")
@@ -542,7 +818,7 @@ def _render_cell(cell: dict, formats: dict[str, str]) -> str:
         marks.append(f"indent {cell['indent']}")
     if "number_format" in cell:
         marks.append(formats[cell["number_format"]])
-    return f"{cell['cell']} {value}" + (f" [{', '.join(marks)}]" if marks else "")
+    return marks
 
 
 def _count_cells(count: int) -> str:

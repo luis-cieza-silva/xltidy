@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 from datetime import datetime, time, timedelta
 
 import pytest
@@ -18,6 +19,7 @@ from xltidy.inspection import (
     list_sheets,
     render,
     show_cells,
+    show_differences,
     summarize,
 )
 
@@ -63,7 +65,9 @@ def test_summary_has_a_size_limit_and_names_every_sheet(sheets, rows, columns, t
 
 
 def test_summary_gives_more_detail_about_the_first_sheets():
-    book = make_book(*(make_sheet(f"S{n}", 130, 8, n) for n in range(1, 23)))
+    book = make_book(
+        *(make_sheet(f"S{n}", 130, 8, n, text=f"text {n}") for n in range(1, 23))
+    )
 
     rows = [s["sample"]["rows_shown"] for s in summarize(book)["sheets"]]
 
@@ -120,7 +124,8 @@ def test_sample_skips_hidden_cells_and_detail_marks_them():
     assert {c["cell"] for c in detail["cells"] if c.get("hidden")} == {
         *("C1", "A2", "B2", "C2", "C3")
     }
-    assert 'A2 "value 2-1" [hidden]' in render(detail)
+    assert '| C2 "value 2-3" | [hidden] in A2:C2' in render(detail)
+    assert 'C3 "value 3-3" [hidden]' in render(detail)
 
 
 def test_equal_warnings_are_shown_once_with_their_sheets():
@@ -142,6 +147,237 @@ def test_equal_warnings_are_shown_once_with_their_sheets():
     assert "8 cells" in detail
     assert "About the file." in detail
     assert "Other." not in detail
+
+
+def make_years(count, rows=20, changed=0):
+    """Return a sheet for each year, with the same labels except for some."""
+    sheets = []
+    for year in range(2001, 2001 + count):
+        sheet = make_sheet(str(year), rows, 1, year - 2000)
+        add(sheet, 1, 1, f"Sales of {year}")
+        for row in range(3, rows + 1):
+            sheet.cells[row, 2] = Cell(row, 2, year * row + 0.5, CellType.NUMBER)
+            if row < 3 + changed:
+                add(sheet, row, 1, f"Store {row} of {year}")
+        sheets.append(sheet)
+    return make_book(*sheets)
+
+
+def add(sheet, row, column, text):
+    sheet.cells[row, column] = Cell(row, column, text, CellType.TEXT)
+
+
+def test_summary_shows_only_what_changes_in_a_similar_sheet():
+    book = make_years(3)
+    add(book.sheets[2], 2, 1, "(Dollars)")
+
+    summary = summarize(book)
+    first, second, third = render(summary).split("Sheet ")[1:]
+
+    assert "2 more sheets have this layout. Read whole only this one" in first
+    assert "Sample: 13 of 20 visible rows" in first
+    assert second.splitlines()[1:] == [
+        '  Same layout as "2001". Everything that changes:',
+        '    A1 "Sales of 2002"',
+        "    Other figures: B3:B20",
+        "",
+    ]
+    assert 'A1 "Sales of 2003"\n    A2 "(Dollars)"\n' in third
+    assert json.loads(json.dumps(summary)) == summary
+    assert summary["sheets"][1]["changes"]["left_out"] == 0
+
+
+def test_a_similar_sheet_with_the_same_content():
+    book = make_book(make_sheet("A"), make_sheet("B"))
+
+    assert 'Same layout and content as "A".' in render(summarize(book))
+
+
+def test_summary_says_how_many_changes_are_left_out():
+    """With many sheets, nobody must think that the summary has everything."""
+    book = make_years(20, rows=400, changed=60)
+
+    output = render(summarize(book))
+
+    assert len(output) <= 12_000
+    for sheet in output.split("\nSheet ")[2:]:
+        year = sheet.split('"')[1]
+        assert "Everything that changes" not in sheet
+        assert "changes" in sheet
+        assert f'Use --differences --sheet "{year}" to see' in sheet
+
+
+def test_the_space_left_is_first_for_the_changes_and_then_for_the_samples():
+    book = make_years(29, rows=300, changed=12)
+
+    sheets = summarize(book)["sheets"]
+
+    assert sheets[0]["sample"]["rows_shown"] < 13
+    assert sheets[1]["changes"]["left_out"] == 0
+    # There is no space for more, and the last ones say it.
+    assert sheets[-1]["changes"]["left_out"] > 0
+
+
+def test_a_part_of_the_changes_says_how_many_are_left_out():
+    book = make_years(25, rows=400, changed=30)
+
+    data = summarize(book)
+    lines = render(data).splitlines()
+
+    changes = data["sheets"][-1]["changes"]
+    assert changes["shown"] and changes["left_out"]
+    assert lines.count('  Same layout as "2001". Part of what changes:') > 0
+    assert lines[-1] == (
+        f"    {changes['left_out']} changes more. Use --differences --sheet "
+        '"2025" to see everything.'
+    )
+
+
+def test_changes_in_many_places_do_not_look_complete():
+    book = make_years(12, rows=400, changed=8)
+    for sheet in book.sheets[1:]:
+        # The same mark in many cells that are not together.
+        for row in range(20, 400, 4):
+            add(sheet, row, 2, "n.d.")
+
+    data = summarize(book)
+    last = render(data).split("\nSheet ")[-1]
+
+    assert data["sheets"][-1]["changes"]["left_out"] == 0
+    assert "Part of what changes" in last and "85 more" in last
+    assert 'Use --differences --sheet "2012" to see everything.' in last
+
+
+def test_a_long_text_that_changes_is_whole_or_says_that_it_is_not():
+    book = make_years(2, rows=100)
+    note = "Note. " * 50 + "Estimated figures."
+    add(book.sheets[1], 2, 1, note)
+
+    assert f'A2 "{note}"' in render(summarize(book))
+    # There is no space for it here.
+    big = make_years(60, rows=100)
+    for sheet in big.sheets[1:]:
+        add(sheet, 2, 1, f"{note} {sheet.name}")
+    last = render(summarize(big)).split("\nSheet ")[-1]
+    assert "Everything that changes" not in last
+
+
+def test_differences_of_one_sheet_have_no_limits():
+    book = make_years(20, rows=400, changed=60)
+
+    data = show_differences(book, "2015")
+
+    assert [sheet["name"] for sheet in data["sheets"]] == ["2015"]
+    output = render(data)
+    assert "report.xlsx (.xlsx), only what changes" in output
+    assert "Everything that changes:" in output
+    assert all(f'"Store {row} of 2015"' in output for row in range(3, 63))
+
+
+def test_differences_of_one_sheet_have_a_size_limit_too():
+    """An agent whose tool cuts the end would believe that it has everything."""
+    book = make_years(3, rows=2000, changed=450)
+
+    output = render(show_differences(book, "2002"))
+
+    assert 11_000 < len(output) <= 12_000
+    assert "Everything that changes" not in output
+    assert "Other figures: B3:B2000" in output
+    shown = [row for row in range(3, 453) if f'"Store {row} of 2002"' in output]
+    assert shown == list(range(3, len(shown) + 3)) and len(shown) < 450
+    assert output.endswith(
+        f'    {450 - len(shown)} changes more. Use --sheet "2002" --range '
+        f"A{len(shown) + 3}:B2000 to see everything."
+    )
+    # Every other sheet has a command of its own.
+    every = render(show_differences(book))
+    assert "Showing 1 of 2 sheets" in every and '"2003"' in every
+
+
+@pytest.mark.parametrize("changed", [0, 1000])
+def test_differences_in_too_many_places_have_a_size_limit(changed):
+    book = make_years(2, rows=8000, changed=changed)
+    for row in range(3, 8000, 2):
+        cell = book.sheets[1].cells[row, 2]
+        book.sheets[1].cells[row, 2] = replace(cell, number_format="0.0")
+
+    output = render(show_differences(book, "2002"))
+
+    assert len(output) <= 12_000
+    assert "[f1] in B3, B5, B7" in output and "3,989 more" in output
+    assert "Part of what changes" in output
+    # From the first row, because some of the places that are left out are above.
+    assert 'Use --sheet "2002" --range A1:B8000 to see everything.' in output
+
+
+def test_a_change_that_is_longer_than_the_limit():
+    book = make_years(2, rows=4000)
+    add(book.sheets[1], 2, 1, "x" * 15_000)
+
+    output = render(show_differences(book))
+
+    assert "Part of what changes" in output
+    assert "Other figures: B3:B4000" in output
+    assert "--range A2:B4000 to see everything." in output
+
+
+def test_differences_of_every_sheet_say_which_ones_do_not_fit():
+    book = make_years(20, rows=400, changed=60)
+
+    data = show_differences(book)
+
+    shown = [sheet["name"] for sheet in data["sheets"]]
+    left_out = [str(year) for year in range(2002, 2021) if str(year) not in shown]
+    assert shown and left_out and len(render(data)) < 13_000
+    assert data["omitted"].startswith(f"Showing {len(shown)} of 19 sheets. ")
+    assert data["omitted"].endswith(
+        "others: " + ", ".join(f'"{year}"' for year in left_out) + "."
+    )
+    assert "omitted" not in show_differences(make_years(3))
+
+
+def test_differences_of_a_sheet_that_is_not_compared():
+    with pytest.raises(RequestError, match="'2001' is not compared"):
+        show_differences(make_years(3), "1")
+    with pytest.raises(RequestError, match="No sheet has the same layout"):
+        show_differences(make_book(make_sheet()))
+
+
+def test_detail_has_a_size_limit_and_ends_with_a_whole_row():
+    """Many agents cut a long output, and then the end of a sheet is lost."""
+    book = make_book(make_sheet(rows=200, columns=4, text="a long value " * 4))
+
+    first = show_cells(book, None, None)
+
+    output = render(first)
+    assert 10_000 < len(output) <= 12_000
+    last = first["cells"][-1]["cell"]
+    assert last.startswith("D")
+    assert f"Use --range A{int(last[1:]) + 1}:D200 to see the rest" in output
+    # Whoever asks for more cells gets them.
+    assert len(show_cells(book, None, None, limit=800)["cells"]) == 800
+
+
+def test_detail_of_a_row_longer_than_the_size_limit():
+    book = make_book(make_sheet(rows=2, columns=30, text="x" * 1000))
+
+    assert len(show_cells(book, None, None)["cells"]) == 30
+
+
+def test_marks_of_many_cells_are_written_once():
+    cells = [Cell(1, 1, "Lima", CellType.TEXT, bold=True)]
+    formats = ["0.0", "0.0", "0.0", "0.0", "0%", "0%"]
+    for column, number_format in enumerate(formats, start=2):
+        cells.append(
+            Cell(1, column, column, CellType.NUMBER, number_format=number_format)
+        )
+    # Nothing says what is in column H, so no range can cover it.
+    cells.append(Cell(1, 9, 9, CellType.NUMBER, number_format="0%"))
+
+    assert render(show_cells(make_cells(*cells), None, None)).endswith(
+        'A1 "Lima" [bold] | B1 2 | C1 3 | D1 4 | E1 5 | F1 6 [f2] | G1 7 [f2] | '
+        "I1 9 [f2] | [f1] in B1:E1"
+    )
 
 
 def test_every_kind_of_value():
@@ -304,7 +540,7 @@ def test_list_sheets():
     assert render(data).splitlines() == [
         "report.xlsx (.xlsx), 4 sheets",
         '  1: "Data", A1:C3, 9 cells',
-        '  2: "Secret", A1:C3, 9 cells, hidden',
+        '  2: "Secret", A1:C3, 9 cells, hidden, same layout as "Data"',
         '  3: "Chart", chart',
         '  4: "Empty", empty',
     ]

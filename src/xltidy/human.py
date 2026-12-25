@@ -262,6 +262,13 @@ class Screen:
         self._show_file(sheets)
         self._show_sheets(sheets["sheets"], limit=None)
 
+    def show_text(self, text: str) -> None:
+        """Print a text that is already short, without cutting its lines."""
+        self._print()
+        for line in text.split("\n"):
+            self._print_whole(_make_printable(line), style="")
+        self._print()
+
     def show_sheet(self, data: dict) -> None:
         """Show the cells of one sheet, placed as in Excel."""
         self._show_file(data)
@@ -312,6 +319,8 @@ class Screen:
                 notes.append("has hidden rows")
             if "hidden_columns" in sheet:
                 notes.append("has hidden columns")
+            if "same_layout_as" in sheet:
+                notes.append(f"same layout as {_one_line(sheet['same_layout_as'])}")
             grid.add_row(
                 str(sheet["position"]),
                 self._text(_one_line(sheet["name"]), "bold"),
@@ -574,7 +583,10 @@ class Screen:
 
 def _one_line(text: str) -> str:
     """Return a text without line breaks or characters that alter the terminal."""
-    text = " ".join(text.split())
+    return _make_printable(" ".join(text.split()))
+
+
+def _make_printable(text: str) -> str:
     return "".join(c if c.isprintable() else ascii(c)[1:-1] for c in text)
 
 
