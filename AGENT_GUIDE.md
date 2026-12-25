@@ -37,7 +37,7 @@ Two rules come before everything else:
    xltidy check report.xlsx --recipe recipe.py --ai
    ```
 
-5. **Read the warnings.** They do not stop you, but each one needs a reason. If the result says `Some figures may be wrong`, correct the recipe, or explain to the user why the figures are right.
+5. **Read the warnings.** They do not stop you, but each one needs a reason. If the result says `Some figures or labels may be wrong`, correct the recipe, or explain to the user why they are right.
 
 6. **Compare figures with the file yourself.** The check cannot tell if a figure is under the wrong label, such as the figure of one region in the row of another. Take about 10 figures and look at each one and all its labels with `--range`: the first, the last, the newest period, the deepest level, a hidden one if there are any, and some from the sheets that you did not read whole.
 
@@ -48,8 +48,8 @@ To save the tables, use `xltidy convert` with the same options. Add `--docker` t
 ## How the tables must be
 
 - **One row for each figure.** The other columns are its labels: region, product, date, unit. Years and months in the header become values of a column, not columns.
-- **Repeat the labels** of groups and titles in every row. A hierarchy uses one column for each level, always the same one: `region`, `store`. A level that a row does not have is empty.
-- **One table for each topic.** Sheets with the same structure go in one table, with what makes them different, such as the year in the name of the sheet, in a column. Put different topics in different tables.
+- **Repeat the labels** of groups and titles in every row. A hierarchy uses one column for each level, always the same one: `region`, `store`. A level that a row does not have is empty: `Value(None, sheet.name_origin)`.
+- **One table for each topic.** Sheets with the same structure go in one table, with what makes them different in a column, such as the year in the name of the sheet, or the measure and the unit in the title. Put different topics in different tables.
 - **Totals are not rows.** Declare them with `Total` and discard them. A region is not one more city, and its row without a city is a total too. The same applies to shares that add up, such as a total of 100 %. The exception is a figure that cannot be added up from its parts, such as an average or a growth rate: that is data, so keep it.
 - **Units.** If the unit changes between rows, use a column `unit`. If it is the same for the whole column, it can go in the name: `value_usd`.
 - **Use the number that the file saves, with its own unit.** Excel can save 1234567 and show 1,235 under "thousands of dollars". Then the figure is 1234567 and its unit is dollars, so do not copy "thousands of dollars" from the title: write `Value("dollars", unit)`, where `unit` is the cell of the title, with the word as the file writes it. `inspect` warns about these formats. If the format does not divide the number, the unit of the title applies as it is.
@@ -91,7 +91,7 @@ This is a complete example. The sheet `Sales` has two levels, an estimated year,
 | North | Station | 2024 | (e) | Thousands of dollars | 22 |
 | South | Harbor | 2024 | (e) | Thousands of dollars | 6 |
 
-A table with the columns `sales_2023` and `sales_2024` would be wrong. The same applies to months. The check does not fail, but it says that some figures may be wrong.
+A table with the columns `sales_2023` and `sales_2024` would be wrong. The same applies to months. The check does not fail, but it says that some figures or labels may be wrong.
 
 **The recipe:**
 
@@ -206,7 +206,7 @@ If the year is in the name of the sheet and not in a cell, cite the name: `Value
 
 - `Result(tables, discarded, totals, corrections)`. Only the tables are required.
 - `Table(name, rows)`. Each row is a dictionary with the same columns, and all its values are a `Value`.
-- `Value(value, origin)`. The origin is the cell, or a list of cells if the value comes from several: `Value(date(2024, 3, 1), [sheet.name_origin, month])`. An empty value also cites a cell, the empty one: `sheet.value` does it for you.
+- `Value(value, origin)`. The origin is the cell, or a list of cells if the value comes from several: `Value(date(2024, 3, 1), [sheet.name_origin, month])`. An empty value also cites a cell, the empty one: `sheet.value` does it for you. If the file has no cell for it, such as the store of a region, cite the sheet: `Value(None, sheet.name_origin)`. Do not cite any other cell, because it can have a figure.
 - `Discard(sheet_name, "A1:C3", "reason")`, for content that is not in the tables.
 - `Total(cell, parts, tolerance=0)`. The parts are cells or ranges such as `"Sales!B6:B7"`.
 - `Correction(wrong, right)`, for letters that an old conversion damaged. Use `Value(fix.apply(cell.text), cell)` and add `fix` to the corrections of the result.
@@ -228,7 +228,7 @@ Each message shows only some examples. Fix the cause, not the examples.
 |---|---|
 | `The value is not in the cells it cites.` | The value was changed or cites the wrong cell. Look at which of the two is right for that row: correct the value, or cite the cell that has it. Cite every cell it comes from, and do not calculate |
 | `The value cites an empty cell.` | The text is in another cell, often the first one of a merged range: use `sheet.merged_cell` |
-| `The value is empty, but its cell has content.` | Use the content of the cell |
+| `The value is empty, but its cell has content.` | Use the content of the cell. If the row does not have that label, use `Value(None, sheet.name_origin)` |
 | `This content is not in the tables, and the recipe does not discard it.` | Look at those cells. If they are data, add them. If not, discard them with a reason |
 | `This hidden content is not in the tables` | Look at it with `--range`. To include it, start `transform` with `book = book.with_hidden()`. If it is not data, discard it with a reason |
 | `This content is in a table, and the recipe also discards it.` | Make the discarded range smaller. A header that a value cites is already used |
@@ -250,6 +250,9 @@ Each message shows only some examples. Fix the cause, not the examples.
 | `The recipe declares these totals, and they are also rows` | Take them out of the table and discard them. Keep them only if they are data too, such as an indicator that is the sum of others |
 | `The recipe discards hidden numbers that are similar to the visible table` | They are probably other periods of the same table. Include them with `book.with_hidden()` |
 | `These columns are periods` | Use one row for each period, and cite its header |
+| `These columns take the same numbers of the file` | One of them is a label that cites a figure. Cite its own cell, or use `Value(None, sheet.name_origin)` if the row does not have it |
+| `The table joins these sheets, and their titles say different things` | Add a column with the text that changes, such as the measure or the unit, and cite its cell in each sheet. If it says nothing about the figures, such as the name of who made the table, explain it to the user |
+| `These rows are the parts of a total` | Add a column with the name of the total, such as `region`, and cite the cell that has it. In the other rows, leave it empty |
 | `These labels are numbers that Excel hides` | They are often a draft next to the header. Discard that column, unless it is a label |
 | `These texts end with a mark` | Keep the mark in its own column, such as `status`. It says that a figure is preliminary or estimated |
 | `This number may stand for missing data` | If it does, leave it empty: `Value(None, cell)` |
