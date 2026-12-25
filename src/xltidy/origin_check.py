@@ -218,7 +218,7 @@ def _remember(
         elif _has_right_unit(place, match.divisor, finder):
             column.with_unit += 1
         elif not column.lost_unit:
-            column.lost_unit = finder.has_unit(place.value, match.divisor)
+            column.lost_unit = _has_lost_unit(place, match.divisor, finder)
     elif match.scale == "shown":
         column.shown.append((place, detail, match.change))
         if (
@@ -274,6 +274,20 @@ def _has_right_unit(place: _Place, divisor: int, finder: "_Finder") -> bool:
         for text in finder.find_units(place.value, divisor)
         for word in words
     )
+
+
+def _has_lost_unit(place: _Place, divisor: int, finder: "_Finder") -> bool:
+    """Tell whether the file says the unit of a saved number, and the table does not.
+
+    Here any label or name is enough, although nobody can know that it is of this value.
+    """
+    texts = finder.find_units(place.value, divisor)
+    if not any(map(find_unit_scale, texts)):
+        return False
+    names = [place.table, *place.values]
+    said = {word for name in names for word in name.split("_") if len(word) > 2}
+    said |= {v.value for v in place.values.values() if isinstance(v.value, str)}
+    return not any(is_unit_of(unit, text) for unit in said for text in texts)
 
 
 def _check_column(column: _Column, report: Report) -> None:
@@ -336,10 +350,6 @@ class _Finder:
         """Return the texts with that scale in the sheets of a value, as a title."""
         sheets = {origin.rpartition("!")[0] for origin in value.origins}
         return [text for sheet in sheets for text in self._find_units(sheet, divisor)]
-
-    def has_unit(self, value: Value, divisor: int) -> bool:
-        """Tell whether one of those texts is a unit, and not only another title."""
-        return any(map(find_unit_scale, self.find_units(value, divisor)))
 
     def _find_units(self, sheet: str, divisor: int) -> list[str]:
         if (sheet, divisor) not in self._units:

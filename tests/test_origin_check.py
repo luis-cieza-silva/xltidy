@@ -396,6 +396,23 @@ def test_the_name_of_the_column_can_say_the_right_unit(name, is_right):
     assert bool(check_origins(book, Result([table])).warnings) != is_right
 
 
+@pytest.mark.parametrize(
+    ("table", "unit", "is_doubtful"),
+    [("sales_soles", None, False), ("t", "Data!B1", False), ("t", None, True)],
+)
+def test_a_unit_that_is_anywhere_in_the_table_is_not_lost(table, unit, is_doubtful):
+    cells = {"A1": "(Miles de soles)", "B1": "soles", "B2": 289523}
+    book = make_book(cells, {"B2": "#,##0,"})
+    row = {"unit": Value("soles", unit)} if unit else {}
+    row["value"] = Value(289523, "Data!B2")
+
+    report = check_origins(book, Result([Table(table, [row])]))
+
+    # Nobody knows if it is the one of these figures.
+    assert "Check the unit" in report.render()
+    assert report.has_doubts is is_doubtful
+
+
 def test_a_title_that_is_not_a_unit_says_nothing_about_the_divided_numbers():
     title = "Zones with over 5 thousand people"
     book = make_book({"A1": title, "B2": 289523}, {"B2": "#,##0,"})

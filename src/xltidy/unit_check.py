@@ -6,7 +6,7 @@ it does not, the figure is in thousands because the file says so. Nothing can pr
 the file is wrong, so the table must say the same.
 """
 
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
 from collections import defaultdict
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -21,6 +21,7 @@ from xltidy._units import (
     SCALES,
     find_unit_scale,
     is_percentage,
+    is_title_with_unit,
     is_unit_of,
     name_says_scale,
     says_scale,
@@ -29,7 +30,7 @@ from xltidy.book import Book, Cell, CellType, CellValue, Sheet
 from xltidy.coverage_check import Position, group_by_sheet
 from xltidy.mixed_check import find_figures
 from xltidy.report import Report, quote
-from xltidy.result import Result, Table
+from xltidy.result import Result, Table, Value
 
 _LOST = (
     "The file says that these figures are in thousands, or in another scale, and the "
@@ -41,6 +42,11 @@ _WITHOUT_SCALE = (
     "another scale, and Excel does not divide them. Keep the scale in the unit: "
     '"thousands of dollars", and not "dollars".'
 )
+_ONLY_IN_TITLE = (
+    "The unit does not say that these figures are in thousands, or in another scale, "
+    "and only a title in their row does. Excel does not divide them, so keep the scale "
+    'in the unit: "thousands of dollars", and not "dollars".'
+)
 
 
 def check_units(book: Book, result: Result) -> Report:
@@ -48,19 +54,16 @@ def check_units(book: Book, result: Result) -> Report:
     sheets = {sheet.name: _Sheet(sheet) for sheet in book.sheets}
     blocks = [b for table in result.tables for b in _read_blocks(table, sheets)]
     for block in blocks:
-        lost: dict[_Unit, list[Position]] = defaultdict(list)
-        wrong: dict[_Unit, list[Position]] = defaultdict(list)
+        found: dict[tuple[str, _Unit], list[Position]] = defaultdict(list)
         for figure, unit in block.find_lost_units():
-            is_wrong = block.cites_without_scale(figure, unit)
-            (wrong if is_wrong else lost)[unit].append(figure)
-        for unit, figures in wrong.items():
-            example = block.describe(unit, figures)
-            report.fail(_WITHOUT_SCALE, example, weight=len(figures))
+            found[block.find_problem(figure, unit), unit].append(figure)
         others = [b for b in blocks if b is not block and b.sheet is block.sheet]
-        for unit, figures in lost.items():
-            if not block.is_of_others(unit, figures, others):
-                example = block.describe(unit, figures)
-                report.warn(_LOST, example, weight=len(figures), is_doubtful=True)
+        for (problem, unit), figures in found.items():
+            example, weight = block.describe(unit, figures), len(figures)
+            if problem == _WITHOUT_SCALE:
+                report.fail(problem, example, weight=weight)
+            elif problem != _LOST or not block.is_of_others(unit, figures, others):
+                report.warn(problem, example, weight=weight, is_doubtful=True)
     return report
 
 
@@ -200,13 +203,14 @@ class _Block:
     def _row_says(self, number: int, scale: int) -> bool:
         if self._names_say(scale):
             return True
-        row = self._table.rows[number]
-        texts = {name: row[name].value for name in self._labels}
-        if any(isinstance(t, str) and says_scale(t, scale) for t in texts.values()):
-            return True
+        labels = [self._table.rows[number][name] for name in self._labels]
+        with_scale = [v for v in labels if _is_text(v) and says_scale(v.value, scale)]
+        if with_scale:
+            return not all(_is_only_title(label, labels) for label in with_scale)
         # The column of the units has another one here, such as "Number".
+        row = self._table.rows[number]
         return any(
-            not is_blank(texts[name]) and not _has_scale(texts[name])
+            not is_blank(text := row[name].value) and not _has_scale(text)
             for name in self._find_unit_columns(scale)
         )
 
@@ -217,16 +221,21 @@ class _Block:
     def says(self, scale: int) -> bool:
         return self._names_say(scale) or bool(self._find_unit_columns(scale))
 
-    def cites_without_scale(self, figure: Position, unit: _Unit) -> bool:
-        """Tell whether a label is "soles", and cites "Thousands of soles"."""
+    def find_problem(self, figure: Position, unit: _Unit) -> str:
+        """Tell how the row of a figure loses its unit.
+
+        It can have no unit, or be "soles" and cite "Thousands of soles".
+        """
         row = self._table.rows[self._rows[figure]]
+        labels = [label for name in self._labels if _is_text(label := row[name])]
+        if any(says_scale(label.value, unit.scale) for label in labels):
+            return _ONLY_IN_TITLE
         origin = f"{self.sheet.name}!{unit.coordinate}"
-        return any(
-            isinstance((label := row[name]).value, str)
-            and origin in label.origins
-            and is_unit_of(label.value, unit.text)
-            for name in self._labels
+        is_wrong = any(
+            origin in label.origins and is_unit_of(label.value, unit.text)
+            for label in labels
         )
+        return _WITHOUT_SCALE if is_wrong else _LOST
 
     def _find_unit_columns(self, scale: int) -> list[str]:
         """Return the columns of labels that say a scale in some row of this sheet."""
@@ -251,17 +260,21 @@ class _Block:
         columns and says that unit.
         """
         first = min(row for row, _ in figures)
-        top = min((r for r in self._header_rows if unit.row < r < first), default=first)
+        top = min(_find_next(self._header_rows, unit.row) or first, first)
         columns = {column for _, column in figures}
         return any(
-            any(unit.row < row < top for row, _ in other._rows)
+            (_find_next(other._figure_rows, unit.row) or top) < top
             or (columns.isdisjoint(other._columns) and other.says(unit.scale))
             for other in others
         )
 
     @cached_property
-    def _header_rows(self) -> set[int]:
-        """The rows of the sheet that the labels cite."""
+    def _figure_rows(self) -> list[int]:
+        return sorted({row for row, _ in self._rows})
+
+    @cached_property
+    def _header_rows(self) -> list[int]:
+        """The rows of the sheet that the labels cite, in order."""
         numbers = set(self._rows.values())
         origins = {
             origin
@@ -269,7 +282,8 @@ class _Block:
             for name in self._labels
             for origin in self._table.rows[number][name].origins
         }
-        return {row for row, _ in group_by_sheet(origins).get(self.sheet.name, ())}
+        cells = group_by_sheet(origins).get(self.sheet.name, ())
+        return sorted({row for row, _ in cells})
 
     def describe(self, unit: _Unit, figures: list[Position]) -> str:
         row, column = min(figures)
@@ -300,6 +314,24 @@ def _read_blocks(table: Table, sheets: dict[str, _Sheet]) -> Iterator[_Block]:
     for sheet, rows in by_sheet.items():
         if sheet in sheets:
             yield _Block(table, labels, sheets[sheet], rows)
+
+
+def _find_next(rows: list[int], row: int) -> int | None:
+    """Return the first of some sorted rows that is below another one."""
+    place = bisect_right(rows, row)
+    return rows[place] if place < len(rows) else None
+
+
+def _is_text(label: Value) -> bool:
+    return isinstance(label.value, str)
+
+
+def _is_only_title(label: Value, labels: list[Value]) -> bool:
+    """Tell whether a label is a whole title, and another one is only its unit."""
+    return any(
+        _is_text(other) and is_title_with_unit(label.value, other.value)
+        for other in labels
+    )
 
 
 def _is_changed(cell: Cell) -> bool:

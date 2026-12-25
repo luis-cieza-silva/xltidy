@@ -8,7 +8,7 @@ import pytest
 from xltidy.book import Range
 from xltidy.checks import DOUBTS, run_checks
 from xltidy.recipe import Discard, Result, Table, Value
-from xltidy.unit_check import _LOST, _WITHOUT_SCALE, check_units
+from xltidy.unit_check import _LOST, _ONLY_IN_TITLE, _WITHOUT_SCALE, check_units
 
 from .test_coverage_check import make_sheet
 from .test_human import make_book
@@ -205,6 +205,34 @@ def test_another_part_of_the_title_is_only_a_doubt():
     report = check(sheet, ("sales", rows))
 
     assert report.passed and report.has_doubts
+
+
+@pytest.mark.parametrize(
+    ("number_format", "is_doubtful"), [("#,##0", True), ("#,##0,", False)]
+)
+def test_a_title_with_the_scale_does_not_correct_the_unit(number_format, is_doubtful):
+    title = "Sales (Thousands of US$)"
+    sheet = make_sales(title, number_format=number_format)
+    rows = make_rows(sheet, (3, 4), title=("A1",), unit=("A1", "US$"))
+
+    report = check(sheet, ("sales", rows))
+
+    # If Excel divides the numbers, the unit is right.
+    assert report.passed and report.has_doubts is is_doubtful
+    assert (_ONLY_IN_TITLE in report.warnings) is is_doubtful
+
+
+def test_the_title_of_a_row_is_its_own_although_another_table_says_the_unit():
+    title = "Sales (Thousands of US$)"
+    sheet = make_sheet([[title], ["Zone", "US$", "US$"], ["North", 1530, 1210]])
+    first = ("first_thousands_usd", make_rows(sheet, (3,), "B"))
+    # The unit can come from another cell.
+    second = make_rows(sheet, (3,), "C", title=("A1",), unit=("C2",))
+
+    report = check(sheet, first, ("second", second))
+
+    [example] = report.warnings[_ONLY_IN_TITLE].examples
+    assert example.startswith("Table 'second': ")
 
 
 # Several units in a sheet
@@ -445,3 +473,28 @@ def test_many_figures_are_fast():
 
     assert perf_counter() - start < 3
     assert report.warnings[_LOST].examples[0].endswith("and 19,999 more")
+
+
+def test_a_unit_in_each_row_is_fast():
+    rows = [["Item", "Total", "Other"]]
+    rows += [[f"Item {n} (miles de soles)", n + 5000, n + 7000] for n in range(10_000)]
+    sheet = make_sheet(rows)
+    tables = [
+        (
+            f"table_{column.lower()}",
+            [
+                {
+                    "item": Value(f"Item {n}", f"Data!A{n + 2}"),
+                    "value": Value(n + base, f"Data!{column}{n + 2}"),
+                }
+                for n in range(10_000)
+            ],
+        )
+        for column, base in (("B", 5000), ("C", 7000))
+    ]
+
+    start = perf_counter()
+    report = check(sheet, *tables)
+
+    assert perf_counter() - start < 3
+    assert report.warnings[_LOST].count == 20_000
