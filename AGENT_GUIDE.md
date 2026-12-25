@@ -223,7 +223,7 @@ Each message shows only some examples. Fix the cause, not the examples.
 
 | Message | What to do |
 |---|---|
-| `The value is not in the cells it cites.` | The value was changed or cites the wrong cell. If the message says in which cell the text is, cite that one. Cite every cell it comes from, and do not calculate |
+| `The value is not in the cells it cites.` | The value was changed or cites the wrong cell. Look at which of the two is right for that row: correct the value, or cite the cell that has it. Cite every cell it comes from, and do not calculate |
 | `The value cites an empty cell.` | The text is in another cell, often the first one of a merged range: use `sheet.merged_cell` |
 | `The value is empty, but its cell has content.` | Use the content of the cell |
 | `This content is not in the tables, and the recipe does not discard it.` | Look at those cells. If they are data, add them. If not, discard them with a reason |

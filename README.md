@@ -189,7 +189,7 @@ It also says that some figures may be wrong if the columns of a table are period
 
 If anything fails, nothing is saved and the exit code is not zero. If nothing fails but it ends with `Some figures may be wrong`, the tables have accepted differences, numbers that may stand for missing data, or figures of the file that may be missing. Read those warnings before using the tables.
 
-**Known limits:** a value can cite the right cell under the wrong label, such as the figure of another region, and xltidy does not detect it, unless it makes a total fail. xltidy finds undeclared totals only if they are next to their parts, in the same row or column. If a total is a row of a table, its figures must also be large enough, or in enough rows, to know that the sum is not by chance.
+**Known limits:** a value can cite the right cell under the wrong label, such as the figure of another region, and xltidy does not detect it, unless it makes a total fail. xltidy finds undeclared totals only if they are next to their parts, in the same row or column. If a total is a row of a table, its figures must also be large enough, or in enough rows, to know that the sum is not by chance, and a total that differs from the sum by rounding is not detected.
 
 ### Saved files
 

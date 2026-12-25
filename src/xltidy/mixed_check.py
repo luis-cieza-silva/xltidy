@@ -31,7 +31,9 @@ _DECLARED = (
 _MIN_DIGITS = 3
 # Smaller differences come from the decimals that a file loses.
 _ERROR = 1e-9
-_MAX_PARTS = 3
+_MAX_SHOWN = 3
+# Every figure can be a total here, and not only the ones that no table has.
+_MAX_PARTS_WITH_SIGNS = 100
 
 Place = tuple[str, Position]
 # A figure of a table: its column and the number of its row.
@@ -191,7 +193,9 @@ def _find_sums(
     for (_, sheet), figures in groups.items():
         totals = {position for position in figures if (sheet, position) in declared}
         contents = {position: numbers[figure] for position, figure in figures.items()}
-        sums = find_sums_of(contents, set(figures), totals)
+        sums = find_sums_of(
+            contents, set(figures), totals, max_with_signs=_MAX_PARTS_WITH_SIGNS
+        )
         for position, parts in sums.items():
             yield figures[position], [figures[part] for part in parts]
 
@@ -241,8 +245,8 @@ def _describe(
         (f for f in label.sums if len(label.sums[f]) == longest), key=places.get
     )
     parts = [quote(contents[row]) for _, row in label.sums[total]]
-    if len(parts) > _MAX_PARTS:
-        parts[_MAX_PARTS:] = [f"{len(parts) - _MAX_PARTS:,} more"]
+    if len(parts) > _MAX_SHOWN:
+        parts[_MAX_SHOWN:] = [f"{len(parts) - _MAX_SHOWN:,} more"]
     sheet, (row, column) = places[total]
     cell = quote(f"{sheet}!{get_column_letter(column)}{row}")
     subject = "if it is empty, the figure" if content is None else quote(content)

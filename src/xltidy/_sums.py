@@ -8,8 +8,6 @@ Position = tuple[int, int]
 
 # A longer line is a list of data. This also keeps large sheets fast.
 _MAX_PARTS = 500
-# With both signs, a sum can go up and down until the end of the line.
-_MAX_PARTS_WITH_SIGNS = 100
 _FLOAT_ERROR = 1e-12
 
 
@@ -26,12 +24,19 @@ def find_sums(
 
 
 def find_sums_of(
-    numbers: dict[Position, float], wanted: set[Position], totals: set[Position]
+    numbers: dict[Position, float],
+    wanted: set[Position],
+    totals: set[Position],
+    *,
+    max_with_signs: int = _MAX_PARTS,
 ) -> dict[Position, tuple[Position, ...]]:
     """Return the wanted numbers that add up the ones next to them, and those ones.
 
     The parts are in the same row or column, and start next to the total. If there are
     subtotals between them, such as those in `totals`, they do not count twice.
+
+    In a line with both signs, nothing stops a sum before the end. With many wanted
+    numbers, `max_with_signs` keeps it fast.
     """
     lines = _Lines(numbers)
     found: dict[Position, tuple[Position, ...]] = {}
@@ -42,7 +47,7 @@ def find_sums_of(
         new = {}
         for position in left:
             for line in lines.next_to(position):
-                if parts := _add_up(numbers, position, line, subtotals):
+                if parts := _add_up(numbers, position, line, subtotals, max_with_signs):
                     new[position] = parts
                     break
         found |= new
@@ -100,6 +105,7 @@ def _add_up(
     total: Position,
     line: tuple[list[Position], bool],
     subtotals: set[Position],
+    max_with_signs: int,
 ) -> tuple[Position, ...]:
     """Return the first cells of the line that add up to the total, if any do."""
     positions, has_one_sign = line
@@ -118,6 +124,6 @@ def _add_up(
         if has_one_sign:
             if size > abs(wanted) + error:
                 break
-        elif len(parts) == _MAX_PARTS_WITH_SIGNS:
+        elif len(parts) == max_with_signs:
             break
     return ()
