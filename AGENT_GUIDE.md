@@ -17,7 +17,7 @@ Two rules come before everything else:
 
    If the command does not exist, stop and tell the user. Do not install a package with that name from the internet, and do not go on without xltidy.
 
-2. **Read whole one sheet of each layout.** The summary has only a sample of it: some rows, and 8 cells of each row. Never write a recipe from a sample.
+2. **Read whole every sheet that does not say `Same layout as`.** The summary has only a sample of it: some rows, and 8 cells of each row. Never write a recipe from a sample.
 
    ```
    xltidy inspect report.xlsx --ai --sheet "Table 1"
@@ -39,7 +39,7 @@ Two rules come before everything else:
 
 5. **Read the warnings.** They do not stop you, but each one needs a reason. If the result says `Some figures may be wrong`, correct the recipe, or explain to the user why the figures are right.
 
-6. **Compare figures with the file yourself.** The check cannot tell if a figure is under the wrong label, such as the figure of one region in the row of another. Take about 10 figures and look at each one and all its labels with `--range`: the first, the last, the newest period, the deepest level, and a hidden one if there are any.
+6. **Compare figures with the file yourself.** The check cannot tell if a figure is under the wrong label, such as the figure of one region in the row of another. Take about 10 figures and look at each one and all its labels with `--range`: the first, the last, the newest period, the deepest level, a hidden one if there are any, and some from the sheets that you did not read whole.
 
 7. **Report.** Say which tables you made, what you discarded and why, and every doubt.
 

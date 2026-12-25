@@ -9,7 +9,7 @@ import re
 from bisect import bisect_right
 from collections import Counter
 from collections.abc import Iterable
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import date, datetime, time, timedelta
 from string import ascii_uppercase, digits
 
@@ -42,6 +42,10 @@ _MIN_SHARED_MARKS = 3
 
 # "3", "-1", "sheet3" or "sheet-1".
 _SHEET_POSITION = re.compile(r"(?:sheet)?(-?\d+)", re.IGNORECASE)
+
+
+# The sheets with the layout of another one, by name: that one, and what changes.
+_Changes = dict[str, tuple[Sheet, list[Change]]]
 
 
 class RequestError(Exception):
@@ -86,7 +90,8 @@ def summarize(book: Book) -> dict:
             {"name": sheet.name, "position": sheet.position} for sheet in book.sheets
         ]
         summary["omitted"] = (
-            "There are too many sheets to describe here. Use --sheet NAME to see one."
+            "There are too many sheets to describe here. Use --sheet NAME to see one, "
+            "and --list-sheets to see which ones have the same layout."
         )
         return summary
 
@@ -134,8 +139,13 @@ def show_differences(book: Book, sheet_name: str | None = None) -> dict:
     for number, sheet in enumerate(sheets):
         described = _describe(sheet) | _describe_changes(*changes[sheet.name])
         result["sheets"].append(described)
-        if number and len(render(result)) > _MAX_SIZE:
+        if len(render(result)) > _MAX_SIZE:
             result["sheets"].pop()
+            if not number:
+                result["sheets"].append(_fit_changes(result, sheet, changes))
+                number = 1
+            if number == len(sheets):
+                break
             names = ", ".join(_quote(s.name) for s in sheets[number:])
             result["omitted"] = (
                 f"Showing {number} of {len(sheets)} sheets. Use --differences --sheet "
@@ -143,6 +153,43 @@ def show_differences(book: Book, sheet_name: str | None = None) -> dict:
             )
             break
     return result
+
+
+def _fit_changes(result: dict, sheet: Sheet, changes: _Changes) -> dict:
+    """Describe the changes of a sheet that has too many, and where the rest are."""
+    base, found = changes[sheet.name]
+    # The ranges are short, and they say where the table is.
+    ranges = [change for change in found if change.kind is not Kind.VALUE]
+    values = [change for change in found if change.kind is Kind.VALUE]
+    used = sheet.used_range
+
+    def describe(count: int, max_places: int | None) -> dict:
+        shown = values[: max(0, count - len(ranges))] + ranges[:count]
+        described = _describe_changes(base, shown, None, max_places)
+        left_out = values[max(0, count - len(ranges)) :]
+        first_row = used.first_row
+        if left_out and count >= len(ranges) and max_places is None:
+            first_row = _find_row(left_out[0].places[0])
+        described["changes"]["left_out"] = len(found) - len(shown)
+        described["changes"]["rest"] = str(replace(used, first_row=first_row))
+        return _describe(sheet) | described
+
+    def measure(count: int, max_places: int | None) -> int:
+        return len(render(result | {"sheets": [describe(count, max_places)]}))
+
+    # Do not cut a row in half: whoever goes on from the next one would not know it.
+    ends = [
+        len(ranges) + n
+        for n in range(1, len(values))
+        if _find_row(values[n].places[0]) != _find_row(values[n - 1].places[0])
+    ]
+    ends = [*range(1, len(ranges) + 1), *ends, len(found)]
+    for max_places in (None, _MAX_LISTED):
+        fitting = bisect_right(ends, _MAX_SIZE, key=lambda n: measure(n, max_places))
+        count = ends[max(0, fitting - 1)]
+        if count >= len(ranges):
+            break
+    return describe(count, max_places)
 
 
 def list_sheets(book: Book) -> dict:
@@ -365,8 +412,7 @@ def _describe(sheet: Sheet, max_listed: int = _MAX_LISTED) -> dict:
     return description
 
 
-def _find_changes(book: Book) -> dict[str, tuple[Sheet, list[Change]]]:
-    """Return the sheets like another one, by name, with that one and what changes."""
+def _find_changes(book: Book) -> _Changes:
     similar = find_similar(book.sheets)
     return {
         sheet.name: (base, compare_sheets(base, sheet))
@@ -679,12 +725,16 @@ def _render_changes(sheet: dict, formats: dict[str, str]) -> list[str]:
                 text = f"[{marks}] in {where}"
         lines.append(f"    {text}")
 
-    is_complete = not changes["left_out"] and not any(
+    is_complete = not (changes["left_out"] or "rest" in changes) and not any(
         change["cells"]["left_out"] or "characters_left_out" in change
         for change in changes["shown"]
     )
     if is_complete:
         return [f"  Same layout as {base}. Everything that changes:", *lines]
+    if "rest" in changes:
+        command = (
+            f"Use --sheet {_quote(sheet['name'])} --range {changes['rest']} to see"
+        )
     if left_out := changes["left_out"]:
         command = f"{_count_changes(left_out)} more. {command}"
     return [
@@ -698,21 +748,21 @@ def _count_changes(count: int) -> str:
     return "1 change" if count == 1 else f"{count:,} changes"
 
 
-def _find_row(place: str) -> str:
-    """Return "9" for "B9" or "B9:T35"."""
-    return place.split(":")[0].lstrip(ascii_uppercase)
+def _find_row(place: str) -> int:
+    """Return 9 for "B9" or "B9:T35"."""
+    return int(place.split(":")[0].lstrip(ascii_uppercase))
 
 
 def _render_rows(
     cells: list[dict], formats: dict[str, str], left_out: dict[str, int] | None = None
 ) -> list[str]:
-    rows: dict[str, list[dict]] = {}
+    rows: dict[int, list[dict]] = {}
     for cell in cells:
         rows.setdefault(_find_row(cell["cell"]), []).append(cell)
     lines = []
     for number, row in rows.items():
         texts = _render_row(row, formats)
-        if more := (left_out or {}).get(number):
+        if more := (left_out or {}).get(str(number)):
             texts.append(f"+{_count_cells(more)}")
         lines.append("  " + " | ".join(texts))
     return lines

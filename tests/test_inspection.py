@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 from datetime import datetime, time, timedelta
 
 import pytest
@@ -271,6 +272,53 @@ def test_differences_of_one_sheet_have_no_limits():
     assert "report.xlsx (.xlsx), only what changes" in output
     assert "Everything that changes:" in output
     assert all(f'"Store {row} of 2015"' in output for row in range(3, 63))
+
+
+def test_differences_of_one_sheet_have_a_size_limit_too():
+    """An agent whose tool cuts the end would believe that it has everything."""
+    book = make_years(3, rows=2000, changed=450)
+
+    output = render(show_differences(book, "2002"))
+
+    assert 11_000 < len(output) <= 12_000
+    assert "Everything that changes" not in output
+    assert "Other figures: B3:B2000" in output
+    shown = [row for row in range(3, 453) if f'"Store {row} of 2002"' in output]
+    assert shown == list(range(3, len(shown) + 3)) and len(shown) < 450
+    assert output.endswith(
+        f'    {450 - len(shown)} changes more. Use --sheet "2002" --range '
+        f"A{len(shown) + 3}:B2000 to see everything."
+    )
+    # Every other sheet has a command of its own.
+    every = render(show_differences(book))
+    assert "Showing 1 of 2 sheets" in every and '"2003"' in every
+
+
+@pytest.mark.parametrize("changed", [0, 1000])
+def test_differences_in_too_many_places_have_a_size_limit(changed):
+    book = make_years(2, rows=8000, changed=changed)
+    for row in range(3, 8000, 2):
+        cell = book.sheets[1].cells[row, 2]
+        book.sheets[1].cells[row, 2] = replace(cell, number_format="0.0")
+
+    output = render(show_differences(book, "2002"))
+
+    assert len(output) <= 12_000
+    assert "[f1] in B3, B5, B7" in output and "3,989 more" in output
+    assert "Part of what changes" in output
+    # From the first row, because some of the places that are left out are above.
+    assert 'Use --sheet "2002" --range A1:B8000 to see everything.' in output
+
+
+def test_a_change_that_is_longer_than_the_limit():
+    book = make_years(2, rows=4000)
+    add(book.sheets[1], 2, 1, "x" * 15_000)
+
+    output = render(show_differences(book))
+
+    assert "Part of what changes" in output
+    assert "Other figures: B3:B4000" in output
+    assert "--range A2:B4000 to see everything." in output
 
 
 def test_differences_of_every_sheet_say_which_ones_do_not_fit():
