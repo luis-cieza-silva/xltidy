@@ -136,7 +136,7 @@ def test_only_the_texts_over_the_figures_are_titles():
     ]
 
     result = Result([Table("t", rows)])
-    assert not check_lost_labels(make_book(*sheets), result).warnings
+    assert _JOINED not in check_lost_labels(make_book(*sheets), result).warnings
 
 
 def test_a_text_that_only_moved_is_in_both_sheets():
@@ -148,7 +148,7 @@ def test_a_text_that_only_moved_is_in_both_sheets():
     ]
 
     result = Result([Table("t", rows)])
-    assert not check_lost_labels(make_book(first, second), result).warnings
+    assert _JOINED not in check_lost_labels(make_book(first, second), result).warnings
 
 
 def test_each_sheet_in_its_own_column_or_table():

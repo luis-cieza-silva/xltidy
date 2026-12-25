@@ -18,6 +18,7 @@ from xltidy.book import Book, Cell, CellType, CellValue, Range, Sheet
 from xltidy.coverage_check import Position, find_inside
 from xltidy.mark_check import find_mark
 from xltidy.mixed_check import Place, find_figures
+from xltidy.repeated_labels import RepeatedLabels
 from xltidy.report import Report, quote
 from xltidy.result import SHEET_ORIGIN, Result, Table
 
@@ -52,9 +53,21 @@ def check_lost_labels(book: Book, result: Result) -> Report:
     report = Report()
     sheets = {sheet.name: sheet for sheet in book.sheets}
     tables = [_Figures.read(table) for table in result.tables]
-    for figures in tables:
-        _check_joined_sheets(figures, sheets, report)
-    _check_groups(tables, sheets, result, report)
+    joined = {
+        number
+        for number, figures in enumerate(tables)
+        if _check_joined_sheets(figures, sheets, report)
+    }
+    without_group = _check_groups(tables, sheets, result, report)
+    repeated = RepeatedLabels(sheets, result)
+    for number, table in enumerate(result.tables):
+        # One cause has only one doubt.
+        repeated.check(
+            table,
+            report,
+            joins_sheets=number in joined,
+            has_groups=number not in without_group,
+        )
     return report
 
 
@@ -86,8 +99,11 @@ class _Figures:
 
 def _check_joined_sheets(
     figures: _Figures, sheets: dict[str, Sheet], report: Report
-) -> None:
-    """Compare the texts over the figures of each sheet with those of the next one."""
+) -> bool:
+    """Compare the texts over the figures of each sheet with those of the next one.
+
+    Return whether the rows lost any of them.
+    """
     found: dict[Position, str] = {}
     titles: dict[tuple[str, int], dict[Position, str]] = {}
     for places in figures.columns.values():
@@ -119,6 +135,7 @@ def _check_joined_sheets(
         report.warn(
             _JOINED, f"Table {quote(figures.table.name)}: {text}", is_doubtful=True
         )
+    return bool(found)
 
 
 def _read_titles(sheet: Sheet, first_figure: int) -> dict[Position, str]:
@@ -224,6 +241,18 @@ class _Line:
         self.rows: dict[int, int] = {}
         self._counts: dict[str, Counter[CellValue]] = {}
 
+    def has_names(self, rows: Iterable[int]) -> bool:
+        """Tell whether the labels of those rows are not all the same.
+
+        If they are, the table lost the names of the parts, and not only their group.
+        """
+        numbers = {self.rows[row] for row in rows}
+        rows_of_table, names = self._figures.table.rows, self._figures.labels
+        labels = {
+            tuple(rows_of_table[n][name].value for name in names) for n in numbers
+        }
+        return len(labels) > 1 or len(numbers) == 1
+
     def has_group(self, rows: Iterable[int], origin: str) -> bool:
         """Tell whether those rows cite the name of their group, or have another one.
 
@@ -273,8 +302,10 @@ class _Rows:
 
 def _check_groups(
     tables: list[_Figures], sheets: dict[str, Sheet], result: Result, report: Report
-) -> None:
+) -> set[int]:
     """Look for the totals whose parts do not say that they are together.
+
+    Return the tables that have them.
 
     Only a hierarchy says that the name of the total is a label of its parts: they have
     a bigger indent, or are in the next column. "Total" is not one, and a quarter can be
@@ -310,13 +341,17 @@ def _check_groups(
                 continue
             counts[index, name.text] += 1
             # The total of everything is not a group.
-            if len(inside) < len(line.rows) and not line.has_group(
-                inside, f"{sheet}!{name.coordinate}"
+            if (
+                len(inside) < len(line.rows)
+                and line.has_names(inside)
+                and not line.has_group(inside, f"{sheet}!{name.coordinate}")
             ):
                 lost[index, name.text].append((total, [x.text for x in labels]))
+    found_in = set()
     for (index, name), totals in lost.items():
         # A total with other parts than the rest of its row is not a group.
         if len(totals) * 2 > counts[index, name]:
+            found_in.add(index)
             (sheet, (row, column)), labels = min(totals)
             cell = f"{get_column_letter(column)}{row}"
             report.warn(
@@ -326,6 +361,7 @@ def _check_groups(
                 weight=len(totals),
                 is_doubtful=True,
             )
+    return found_in
 
 
 def _group_by_line(figures: _Figures) -> dict[tuple[str, int], _Line]:

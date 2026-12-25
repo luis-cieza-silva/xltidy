@@ -233,7 +233,7 @@ Each message shows only some examples. Fix the cause, not the examples.
 | `This hidden content is not in the tables` | Look at it with `--range`. To include it, start `transform` with `book = book.with_hidden()`. If it is not data, discard it with a reason |
 | `This content is in a table, and the recipe also discards it.` | Make the discarded range smaller. A header that a value cites is already used |
 | `The parts do not add up to the total.` | Look for missing or repeated parts, or for a subtotal between them. If the difference is only rounding, use the tolerance that the message says |
-| `A column that tells them apart may be missing.` | Two rows are the same: a label is missing, such as the group or the unit |
+| `A column that tells them apart may be missing.` | Two rows are the same: a label is missing, such as the year, the group or the unit |
 | `has no cell with the text` or `cells with the text` | The search finds nothing, or too much. Look at the sheet again, and use `match` or `find_all` |
 | `The rest of the column shows that the value was misread.` | Decimal and thousands marks, or day and month, were exchanged |
 | `The unit is wrong. Excel shows these numbers` | The table has the saved number, so take the scale out of its unit: "dollars", and not "thousands of dollars" |
@@ -254,6 +254,7 @@ Each message shows only some examples. Fix the cause, not the examples.
 | `These columns are periods` | Use one row for each period, and cite its header |
 | `These columns take the same numbers of the file` | One of them is a label that cites a figure. Cite its own cell, or use `Value(None, sheet.name_origin)` if the row does not have it |
 | `The table joins these sheets, and their titles say different things` | Add a column with the text that changes, such as the measure or the unit, and cite its cell in each sheet. If it says nothing about the figures, such as the name of who made the table, explain it to the user |
+| `These rows have the same labels and other figures` | The recipe lost a label. The message shows two of the rows and the cells that tell them apart, such as `2022` and `2023`: add a column with that text for every row, and cite its cell. If it shows the sheets, use `Value(sheet.name, sheet.name_origin)`. If a column has only a part of the text, such as `Jan` of `Jan 2022`, add the rest. Only if it is a list that repeats its labels on purpose, such as two sales of a day, explain it to the user |
 | `These rows are the parts of a total` | Add a column with the name of the total, such as `region`, and cite the cell that has it. In the other rows, leave it empty |
 | `These labels are numbers that Excel hides` | They are often a draft next to the header. Discard that column, unless it is a label |
 | `These texts end with a mark` | Keep the mark in its own column, such as `status`. It says that a figure is preliminary or estimated |
