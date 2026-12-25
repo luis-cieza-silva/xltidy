@@ -33,6 +33,11 @@ _LOST_GROUP = (
 )
 
 _WORD = re.compile(r"[^\W\d_]{2,}")
+# They change with the name next to them, as in "de Lima" and "del Callao". "With" and
+# "without" are not here, because they change what is measured.
+_EMPTY_WORDS = frozenset(
+    "of the in by and de del el la los las en por do da dos das em".split()
+)
 # What makes a unit of symbols, such as "S/", "US$", "%" or "kg/ha".
 _SYMBOL = re.compile(r"[$€£¥%/]")
 _PUNCTUATION = ".,;:()[]{}-–—\"'«»“”"
@@ -192,7 +197,9 @@ def _find_terms(text: str) -> set[str]:
             terms.add(_NUMBER.sub("", piece).strip(_PUNCTUATION))
         else:
             terms.update(_WORD.findall(piece))
-    return {term for term in terms if term.strip("/") and not is_period(term)}
+    return {
+        term for term in terms - _EMPTY_WORDS if term.strip("/") and not is_period(term)
+    }
 
 
 # Parts without their group

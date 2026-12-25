@@ -52,6 +52,7 @@ def cite_title(sheet):
         ("People (number)", "People (%)", {}),
         ("Fish (TM)", "Fish (kg)", {}),
         ("Price ($)", "Price (S/)", {}),
+        ("Ventas con IGV", "Ventas sin IGV", {}),
         # Only one of the two says something else.
         ("Sales", "Sales in dollars", {}),
         ("Sales in dollars", "Sales", {}),
@@ -99,6 +100,9 @@ def test_sheets_with_titles_that_no_row_has_are_a_doubt(first, second, options):
         ("Change of the volume", "Change of the prices", {"label": cite_title}),
         ("Exports by zone", "Imports by zone", {"names": ("Exp", "Imp")}),
         ("Men with a job", "Women with a job", {"names": ("Men", "Women")}),
+        # An article or a preposition says nothing about the figures.
+        ("Ventas de Lima", "Ventas del Callao", {"names": ("Lima", "Callao")}),
+        ("Sales of Lima", "Sales in the Coast", {"names": ("Lima", "Coast")}),
         # Another check looks for lost marks.
         ("April", "April P/", {}),
         ("n.d.", "Sales", {}),
