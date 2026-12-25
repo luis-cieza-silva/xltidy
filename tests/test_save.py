@@ -314,6 +314,20 @@ def test_convert_refuses_before_running_the_recipe(monkeypatch, tmp_path, run_co
     assert (tmp_path / "report_tidy.xlsx").read_text() == "mine"
 
 
+def test_a_long_name_fails_before_saving_and_can_be_a_csv(tmp_path, run_convert):
+    name = "sales_of_every_region_and_every_store"
+    code = RECIPE.replace('Table("data"', f'Table("{name}"')
+    assert name in code
+
+    result = run_convert(code)
+    assert result.exit_code == 1
+    assert f"'{name}': it has 37 characters, and the limit is 31" in result.stdout
+    assert not list(tmp_path.glob("*tidy*"))
+
+    assert run_convert(code, "--format", "csv").exit_code == 0
+    assert (tmp_path / f"report_{name}.csv").exists()
+
+
 def test_convert_options(tmp_path, run_convert):
     assert run_convert(RECIPE, "--format", "csv").exit_code == 0
     assert (tmp_path / "report_data.csv").read_text().startswith("text,file\n")
@@ -334,3 +348,15 @@ def test_check_says_that_it_does_not_save(tmp_path, xlsx_file):
 
     assert "Nothing was saved: use xltidy convert to save it." in result.stdout
     assert sorted(tmp_path.iterdir()) == sorted([recipe, xlsx_file])
+
+
+def test_check_finds_a_name_that_convert_cannot_save(tmp_path, xlsx_file):
+    recipe = tmp_path / "recipe.py"
+    recipe.write_text(RECIPE.replace('Table("data"', f'Table("{"x" * 32}"'))
+
+    result = CliRunner().invoke(
+        app, ["check", str(xlsx_file), "--recipe", str(recipe), "--ai"]
+    )
+
+    assert result.exit_code == 1
+    assert "The table cannot be saved in Excel with this name." in result.stdout
