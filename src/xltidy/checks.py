@@ -10,6 +10,7 @@ from xltidy.book import Book, Range, Visibility
 from xltidy.coverage_check import Coverage, check_coverage
 from xltidy.fillers import check_fillers
 from xltidy.label_check import check_labels
+from xltidy.mixed_check import check_mixed_totals
 from xltidy.origin_check import check_origins
 from xltidy.report import Report, quote
 from xltidy.result import FILE_ORIGIN, InvalidResultError, Result, Table, Value
@@ -95,6 +96,7 @@ def run_checks(book: Book, result: Result, *, for_excel: bool = True) -> Checked
     suspicious = coverage.suspicious | totals.missing
     names = check_names(marked, for_excel=for_excel)
     names.add(check_labels(book, result))
+    totals.report.add(check_mixed_totals(result))
     return Checked(
         marked,
         names,

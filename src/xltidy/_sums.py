@@ -8,22 +8,31 @@ Position = tuple[int, int]
 
 # A longer line is a list of data. This also keeps large sheets fast.
 _MAX_PARTS = 500
+# With both signs, a sum can go up and down until the end of the line.
+_MAX_PARTS_WITH_SIGNS = 100
 _FLOAT_ERROR = 1e-12
 
 
 def find_sums(
     sheet: Sheet, wanted: set[Position], totals: set[Position]
 ) -> dict[Position, tuple[Position, ...]]:
-    """Return the wanted numbers that add up the cells next to them, and those cells.
-
-    The parts are in the same row or column, and start next to the total. If there are
-    subtotals between them, such as those in `totals`, they do not count twice.
-    """
+    """Return the wanted numbers that add up the cells next to them, and those cells."""
     numbers = {
         position: float(cell.value)
         for position, cell in sheet.cells.items()
         if cell.type is CellType.NUMBER and not isinstance(cell.value, bool)
     }
+    return find_sums_of(numbers, wanted, totals)
+
+
+def find_sums_of(
+    numbers: dict[Position, float], wanted: set[Position], totals: set[Position]
+) -> dict[Position, tuple[Position, ...]]:
+    """Return the wanted numbers that add up the ones next to them, and those ones.
+
+    The parts are in the same row or column, and start next to the total. If there are
+    subtotals between them, such as those in `totals`, they do not count twice.
+    """
     lines = _Lines(numbers)
     found: dict[Position, tuple[Position, ...]] = {}
     left = {position for position in wanted if numbers.get(position)}
@@ -106,6 +115,9 @@ def _add_up(
         # One part says nothing: two figures can be equal. A zero is a part too.
         if len(parts) > 1 and abs(reached - wanted) <= error:
             return tuple(parts)
-        if has_one_sign and size > abs(wanted) + error:
+        if has_one_sign:
+            if size > abs(wanted) + error:
+                break
+        elif len(parts) == _MAX_PARTS_WITH_SIGNS:
             break
     return ()

@@ -45,3 +45,12 @@ def test_subtotals_do_not_count_twice():
 )
 def test_what_is_not_a_total(rows):
     assert not find(rows)
+
+
+def test_a_long_line_with_both_signs_is_not_read_until_the_end():
+    """Nothing stops the sum before, so it would be slow with many figures."""
+    figures = [100.5, *[7, 13] * 60]
+    signs = [100.5, *[7, -13] * 60]
+
+    assert find([[number] for number in [*figures, sum(figures)]])[122, 1]
+    assert (122, 1) not in find([[number] for number in [*signs, sum(signs)]])
