@@ -372,16 +372,12 @@ def _compare_labels(
             continue
         # The best option is the one that cites the same cells.
         options.sort(key=lambda parts: not label.contents <= _join(found, parts))
+        # From other cells it is right too, such as the year of a title. As with the
+        # other labels, `check` already says if a value is not in the cells it cites.
         parts = options[0]
         used_parts |= set(parts)
         del pending[name]
-        if not label.contents <= _join(found, parts):
-            texts = " and ".join(quote(found[i].value) for i in parts)
-            problems[name] = (
-                Outcome.REVIEW,
-                f"{name} {quote(label.value)} comes from other cells, as {texts}.",
-            )
-        elif len(options) == 1:
+        if len(options) == 1:
             places[name] = tuple(names[i] for i in parts)
     unused = [index for index in unused if index not in used_parts]
 

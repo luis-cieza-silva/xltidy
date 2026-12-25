@@ -183,16 +183,17 @@ Finally, it adds up the parts of each total that the recipe declares and compare
 - **Failed:** the parts do not add up. It shows the total, the sum and the difference, and never corrects the figures. If rounding explains the difference, it says which tolerance to use.
 - **Warned:** some parts have no number, such as `n.d.`, so the total cannot be verified; the recipe accepted a difference that rounding cannot explain, with the largest ones first; or the recipe declares no totals.
 - **Missing figures:** a total only adds up with a number that no table has, such as a month that the recipe discards as a copy. xltidy also looks for the totals that the recipe does not declare. This is a warning, and it says that some figures may be wrong.
+- **Totals in a table:** a row is the sum of other rows of its table, such as a region in the column of the cities. Its figure is right, but adding up the column counts it twice, so xltidy says that some figures may be wrong. If the recipe declares that total, it is only a note.
 
 It also says that some figures may be wrong if the columns of a table are periods, such as `sales_january` and `sales_february`, and the recipe discards their headers. Use one row for each period instead: then `check` compares the period with the file. It says the same if a label is a number that Excel hides, and the others of its column are texts or years: it may be a draft.
 
 If anything fails, nothing is saved and the exit code is not zero. If nothing fails but it ends with `Some figures may be wrong`, the tables have accepted differences, numbers that may stand for missing data, or figures of the file that may be missing. Read those warnings before using the tables.
 
-**Known limits:** a value can cite the right cell under the wrong label, such as the figure of another region, and xltidy does not detect it, unless it makes a total fail. xltidy finds undeclared totals only if they are next to their parts, in the same row or column.
+**Known limits:** a value can cite the right cell under the wrong label, such as the figure of another region, and xltidy does not detect it, unless it makes a total fail. xltidy finds undeclared totals only if they are next to their parts, in the same row or column. If a total is a row of a table, its figures must also be large enough, or in enough rows, to know that the sum is not by chance, and a total that differs from the sum by rounding is not detected.
 
 ### Saved files
 
-The `.xlsx` file has one sheet per table. The last sheet, "Generated with xltidy", says where the tables come from, what was checked, the warnings and what was discarded.
+The `.xlsx` file has one sheet per table, with the name of the table. Excel accepts up to 31 characters, so `check` fails if a name is longer. With `--format csv` it can be. The last sheet, "Generated with xltidy", says where the tables come from, what was checked, the warnings and what was discarded.
 
 | Option | What it does |
 |---|---|

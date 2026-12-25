@@ -210,6 +210,24 @@ def test_values_from_names():
     assert not check(book, (2006, "sheet:Year 2005")).passed
 
 
+def test_a_text_that_cites_the_wrong_cell_says_where_it_is():
+    book = make_book({"A1": "Coast", "A2": " Andes ", "B3": "Coast", "A4": 5, "A5": 6})
+
+    text = check(book, ("Andes", "Data!A1")).render()
+    assert "'Andes' cites 'Data!A1', which has 'Coast'. 'Andes' is in A2" in text
+    # A number can be in a cell that has nothing to do with it.
+    assert " is in " not in check(book, (6, "Data!A4")).render()
+    # Only a text of the same column.
+    assert " is in " not in check(book, ("Andes", "Data!B3")).render()
+    assert " is in " not in check(book, ("Coast", "sheet:Data")).render()
+
+
+def test_a_text_that_is_in_two_cells_has_no_suggestion():
+    book = make_book({"A1": "Total", "A2": "Lima", "A3": "Total"})
+
+    assert " is in " not in check(book, ("Total", "Data!A2")).render()
+
+
 def test_empty_values():
     book = make_book({"A1": "n.d.", "A2": "-", "A3": "Region", "C3": "x"})
 

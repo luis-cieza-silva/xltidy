@@ -47,12 +47,12 @@ To save the tables, use `xltidy convert` with the same options. Add `--docker` t
 - **One row for each figure.** The other columns are its labels: region, product, date, unit. Years and months in the header become values of a column, not columns.
 - **Repeat the labels** of groups and titles in every row. A hierarchy uses one column for each level, always the same one: `region`, `store`. A level that a row does not have is empty.
 - **One table for each topic.** Sheets with the same structure go in one table, with what makes them different, such as the year in the name of the sheet, in a column. Put different topics in different tables.
-- **Totals are not rows.** Declare them with `Total` and discard them. The exception is a total that cannot be added up from its parts, such as an average or a percentage: that is data, so keep it.
+- **Totals are not rows.** Declare them with `Total` and discard them. A region is not one more city, and its row without a city is a total too. The same applies to shares that add up, such as a total of 100 %. The exception is a figure that cannot be added up from its parts, such as an average or a growth rate: that is data, so keep it.
 - **Units.** If the unit changes between rows, use a column `unit`. If it is the same for the whole column, it can go in the name: `value_usd`.
 - **Use the number that the file saves, with its own unit.** Excel can save 1234567 and show 1,235 under "thousands of dollars". Then the figure is 1234567 and its unit is dollars, so do not copy "thousands of dollars" from the title: write `Value("dollars", unit)`, where `unit` is the cell of the title, with the word as the file writes it. `inspect` warns about these formats. If the format does not divide the number, the unit of the title applies as it is.
 - **Do not change figures.** Never add, round, or fill gaps. A mark such as `n.d.` or `...` is not zero: keep it as it is with `sheet.value`, and tell the user, unless the file explains what it means.
 - **Split what is joined.** `2024 (e)` is the year 2024 and the mark `(e)`. Notes that explain marks can go in a table of notes, or be discarded with a reason.
-- **Names** of tables and columns: in the language of the file, about the content, without the year, and with lowercase letters without accents, numbers and `_`: `sales_by_store`, not `Table1` or `sales_2024`.
+- **Names** of tables and columns: in the language of the file, about the content, without the year, and with lowercase letters without accents, numbers and `_`: `sales_by_store`, not `Table1` or `sales_2024`. The name of a table has up to 31 characters, the limit of an Excel sheet.
 
 ## The recipe
 
@@ -223,7 +223,7 @@ Each message shows only some examples. Fix the cause, not the examples.
 
 | Message | What to do |
 |---|---|
-| `The value is not in the cells it cites.` | The value was changed or cites the wrong cell. Cite every cell it comes from, and do not calculate |
+| `The value is not in the cells it cites.` | The value was changed or cites the wrong cell. Look at which of the two is right for that row: correct the value, or cite the cell that has it. Cite every cell it comes from, and do not calculate |
 | `The value cites an empty cell.` | The text is in another cell, often the first one of a merged range: use `sheet.merged_cell` |
 | `The value is empty, but its cell has content.` | Use the content of the cell |
 | `This content is not in the tables, and the recipe does not discard it.` | Look at those cells. If they are data, add them. If not, discard them with a reason |
@@ -234,6 +234,7 @@ Each message shows only some examples. Fix the cause, not the examples.
 | `has no cell with the text` or `cells with the text` | The search finds nothing, or too much. Look at the sheet again, and use `match` or `find_all` |
 | `The rest of the column shows that the value was misread.` | Decimal and thousands marks, or day and month, were exchanged |
 | `The unit is wrong. Excel shows these numbers` | The table has the saved number, so take the scale out of its unit: "dollars", and not "thousands of dollars" |
+| `The table cannot be saved in Excel with this name.` | Use a shorter name, up to 31 characters |
 | `The unit is wrong. The table has these numbers` | Do not divide the number. Use `cell.value`, with the unit without its scale |
 
 | Warning | What to do |
@@ -242,6 +243,8 @@ Each message shows only some examples. Fix the cause, not the examples.
 | `The recipe discards numbers. Check the reason.` | If they are totals, declare them. If they are data, add them to a table |
 | `The recipe declares no totals` | If the file has any, declare them. If the message says that it has some, look at the cells that it shows |
 | `These numbers are in no table, but a total of the file includes them.` | A row or a column of data is probably missing, such as a hidden month. Add it. Do not remove the total |
+| `These rows are the sum of other rows of their table` | They are totals, such as a region in the column of the cities. Take them out of the table, discard them, and declare them with `Total` |
+| `The recipe declares these totals, and they are also rows` | Take them out of the table and discard them. Keep them only if they are data too, such as an indicator that is the sum of others |
 | `The recipe discards hidden numbers that are similar to the visible table` | They are probably other periods of the same table. Include them with `book.with_hidden()` |
 | `These columns are periods` | Use one row for each period, and cite its header |
 | `These labels are numbers that Excel hides` | They are often a draft next to the header. Discard that column, unless it is a label |

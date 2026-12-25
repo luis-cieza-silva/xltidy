@@ -187,17 +187,22 @@ def _check_excel_limits(table: Table) -> None:
             f"Table {table.name!r} has {len(table.columns):,} columns and an Excel "
             f"sheet can have {_MAX_COLUMNS:,}. {advice}"
         )
-    if (
-        _excel_length(table.name) > _MAX_SHEET_NAME
-        or _BAD_IN_SHEET_NAME.search(table.name)
-        or _IMPOSSIBLE.search(table.name)
-        or table.name.casefold() == "history"
-    ):
+    if problem := find_name_problem(table.name):
         raise SaveError(
-            f"The table {table.name!r} cannot be the name of an Excel sheet, which has "
-            f"up to {_MAX_SHEET_NAME} characters and none of []:*?/\\. Change its name "
-            "in the recipe."
+            f"The table {table.name!r} cannot be the name of an Excel sheet: "
+            f"{problem}. Change its name in the recipe."
         )
+
+
+def find_name_problem(name: str) -> str | None:
+    """Say why a table cannot give its name to an Excel sheet, if it cannot."""
+    if (length := _excel_length(name)) > _MAX_SHEET_NAME:
+        return f"it has {length:,} characters, and the limit is {_MAX_SHEET_NAME}"
+    if _BAD_IN_SHEET_NAME.search(name) or _IMPOSSIBLE.search(name):
+        return "it has a character that Excel does not accept, such as []:*?/\\"
+    if name.casefold() == "history":
+        return "Excel keeps that name for itself"
+    return None
 
 
 def _excel_length(text: str) -> int:

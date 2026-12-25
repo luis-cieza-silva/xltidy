@@ -232,7 +232,8 @@ def convert(
         if output_format is Format.XLSX and not overwrite:
             # The names of the other files depend on the result.
             refuse_existing(find_targets(file, output_format, []))
-        checked = _run(file, recipe, docker)
+        for_excel = output_format is Format.XLSX
+        checked = _run(file, recipe, docker, for_excel=for_excel)
         _show(checked, for_ai)
         if not checked.report.passed:
             _end(False, "Failed. Nothing was saved.", for_ai)
@@ -254,7 +255,7 @@ def convert(
         _end(True, f"Saved: {path}", for_ai)
 
 
-def _run(file: Path, recipe: Path, docker: bool) -> Checked:
+def _run(file: Path, recipe: Path, docker: bool, *, for_excel: bool = True) -> Checked:
     """Run the recipe and check its result."""
     try:
         result = run_recipe(
@@ -263,7 +264,7 @@ def _run(file: Path, recipe: Path, docker: bool) -> Checked:
             use_docker=docker,
             notify=lambda message: typer.echo(message, err=True),
         )
-        return run_checks(read_book(file), result)
+        return run_checks(read_book(file), result, for_excel=for_excel)
     except (ReadError, RunError, InvalidResultError) as error:
         typer.echo(f"Error: {error}", err=True)
         raise typer.Exit(code=1) from error

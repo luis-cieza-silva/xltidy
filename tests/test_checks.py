@@ -42,6 +42,28 @@ def test_the_name_of_the_table_is_checked_too():
     assert "Table 'My Table': my_table is better" in check("My Table", "a").render()
 
 
+@pytest.mark.parametrize(
+    ("name", "problem"),
+    [
+        ("x" * 32, "it has 32 characters, and the limit is 31"),
+        ("a/b", "a character that Excel does not accept"),
+        ("history", "Excel keeps that name for itself"),
+    ],
+)
+def test_a_name_that_excel_does_not_accept_fails(name, problem):
+    result = Result([Table(name, [{"a": Value(1, "S!A1")}])])
+
+    report = check_names(result)
+    assert not report.passed
+    assert problem in report.render()
+    # It can be saved as CSV.
+    assert check_names(result, for_excel=False).passed
+
+
+def test_the_longest_name_that_excel_accepts():
+    assert check("x" * 31, "a").passed
+
+
 def mark(sheet, *rows, **options):
     book = Book("report.xlsx", FileType.XLSX, [sheet])
     [table] = mark_hidden(book, Result([Table("t", list(rows), **options)])).tables

@@ -270,6 +270,23 @@ def test_a_date_is_the_same_as_its_year_and_month():
         assert count(run(rows, expected, DATES)) == {outcome: 1}
 
 
+def test_a_date_can_take_its_year_from_another_cell():
+    """Such as the title, when the expected one takes it from the name of the sheet."""
+    book = make_book({"A1": "Sales 2024", "C1": "Mar", "A2": 5}, name="2024")
+    whole = Value(date(2024, 3, 1), ["sheet:2024", "2024!C1"])
+    rows = [{"when": whole, "value": Value(5, "2024!A2")}]
+    expected = expect(rows, book=book)
+    for year, score in ((2024, 100), (2023, 0)):
+        rows = [
+            {
+                "y": Value(year, "2024!A1"),
+                "m": Value("Mar", "2024!C1"),
+                "value": Value(5, "2024!A2"),
+            }
+        ]
+        assert run(rows, expected, book).score == score
+
+
 def test_two_dates_are_the_same_as_a_year_and_a_quarter():
     row = {
         "first": cell(date(2024, 1, 1), "A1", "B1"),

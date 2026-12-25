@@ -10,9 +10,11 @@ from xltidy.book import Book, Range, Visibility
 from xltidy.coverage_check import Coverage, check_coverage
 from xltidy.fillers import check_fillers
 from xltidy.label_check import check_labels
+from xltidy.mixed_check import check_mixed_totals
 from xltidy.origin_check import check_origins
 from xltidy.report import Report, quote
 from xltidy.result import FILE_ORIGIN, InvalidResultError, Result, Table, Value
+from xltidy.save import find_name_problem
 from xltidy.totals_check import check_totals
 
 DOUBTS = "Some figures may be wrong: review the warnings."
@@ -20,6 +22,10 @@ DOUBTS = "Some figures may be wrong: review the warnings."
 _BAD_NAME = (
     "These names are hard to use in databases and code. Use lowercase letters without "
     "accents, numbers and _."
+)
+_BAD_SHEET_NAME = (
+    "The table cannot be saved in Excel with this name. Choose another one in the "
+    "recipe."
 )
 
 
@@ -83,12 +89,14 @@ class Checked:
         )
 
 
-def run_checks(book: Book, result: Result) -> Checked:
+def run_checks(book: Book, result: Result, *, for_excel: bool = True) -> Checked:
+    """Run the checks. A result that is only for CSV can have any name."""
     marked = mark_hidden(book, result)
     coverage, totals = check_coverage(book, result), check_totals(book, result)
     suspicious = coverage.suspicious | totals.missing
-    names = check_names(marked)
+    names = check_names(marked, for_excel=for_excel)
     names.add(check_labels(book, result))
+    totals.report.add(check_mixed_totals(result))
     return Checked(
         marked,
         names,
@@ -141,11 +149,13 @@ def mark_hidden(book: Book, result: Result) -> Result:
     return replace(result, tables=tables)
 
 
-def check_names(result: Result) -> Report:
-    """Warn about names of tables and columns that are hard to use elsewhere."""
+def check_names(result: Result, *, for_excel: bool = True) -> Report:
+    """Look for names that Excel does not accept, or that are hard to use elsewhere."""
     report = Report()
     for table in result.tables:
         where = f"Table {quote(table.name)}"
+        if for_excel and (problem := find_name_problem(table.name)):
+            report.fail(_BAD_SHEET_NAME, f"{where}: {problem}")
         names = [(where, table.name)]
         names += [(f"{where}, column {quote(name)}", name) for name in table.columns]
         for description, name in names:

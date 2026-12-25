@@ -14,16 +14,30 @@ _FLOAT_ERROR = 1e-12
 def find_sums(
     sheet: Sheet, wanted: set[Position], totals: set[Position]
 ) -> dict[Position, tuple[Position, ...]]:
-    """Return the wanted numbers that add up the cells next to them, and those cells.
-
-    The parts are in the same row or column, and start next to the total. If there are
-    subtotals between them, such as those in `totals`, they do not count twice.
-    """
+    """Return the wanted numbers that add up the cells next to them, and those cells."""
     numbers = {
         position: float(cell.value)
         for position, cell in sheet.cells.items()
         if cell.type is CellType.NUMBER and not isinstance(cell.value, bool)
     }
+    return find_sums_of(numbers, wanted, totals)
+
+
+def find_sums_of(
+    numbers: dict[Position, float],
+    wanted: set[Position],
+    totals: set[Position],
+    *,
+    max_with_signs: int = _MAX_PARTS,
+) -> dict[Position, tuple[Position, ...]]:
+    """Return the wanted numbers that add up the ones next to them, and those ones.
+
+    The parts are in the same row or column, and start next to the total. If there are
+    subtotals between them, such as those in `totals`, they do not count twice.
+
+    In a line with both signs, nothing stops a sum before the end. With many wanted
+    numbers, `max_with_signs` keeps it fast.
+    """
     lines = _Lines(numbers)
     found: dict[Position, tuple[Position, ...]] = {}
     left = {position for position in wanted if numbers.get(position)}
@@ -33,7 +47,7 @@ def find_sums(
         new = {}
         for position in left:
             for line in lines.next_to(position):
-                if parts := _add_up(numbers, position, line, subtotals):
+                if parts := _add_up(numbers, position, line, subtotals, max_with_signs):
                     new[position] = parts
                     break
         found |= new
@@ -91,6 +105,7 @@ def _add_up(
     total: Position,
     line: tuple[list[Position], bool],
     subtotals: set[Position],
+    max_with_signs: int,
 ) -> tuple[Position, ...]:
     """Return the first cells of the line that add up to the total, if any do."""
     positions, has_one_sign = line
@@ -106,6 +121,9 @@ def _add_up(
         # One part says nothing: two figures can be equal. A zero is a part too.
         if len(parts) > 1 and abs(reached - wanted) <= error:
             return tuple(parts)
-        if has_one_sign and size > abs(wanted) + error:
+        if has_one_sign:
+            if size > abs(wanted) + error:
+                break
+        elif len(parts) == max_with_signs:
             break
     return ()

@@ -1,6 +1,6 @@
 import pytest
 
-from xltidy._sums import find_sums
+from xltidy._sums import find_sums, find_sums_of
 
 from .test_coverage_check import make_sheet
 
@@ -45,3 +45,15 @@ def test_subtotals_do_not_count_twice():
 )
 def test_what_is_not_a_total(rows):
     assert not find(rows)
+
+
+def test_a_long_line_with_both_signs():
+    """Nothing stops a sum before the end, so it can have a limit."""
+    signs = [100.5, *[7, -13] * 60]
+    rows = [[number] for number in [*signs, sum(signs)]]
+    assert len(find(rows)[122, 1]) == 121
+
+    numbers = {(row, 1): number for row, [number] in enumerate(rows, start=1)}
+    assert (122, 1) not in find_sums_of(
+        numbers, set(numbers), set(), max_with_signs=100
+    )
