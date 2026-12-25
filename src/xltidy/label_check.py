@@ -5,10 +5,14 @@ in the name of a column, because nothing says which cell it came from.
 """
 
 from collections.abc import Iterator
+from itertools import combinations
+
+from openpyxl.utils import get_column_letter
 
 from xltidy._dates import is_period
 from xltidy.book import Book, CellType, CellValue, Range, Sheet, Visibility
 from xltidy.coverage_check import Position
+from xltidy.mixed_check import locate
 from xltidy.report import Report, quote
 from xltidy.result import FILE_ORIGIN, SHEET_ORIGIN, Result, Table, Value
 
@@ -21,6 +25,11 @@ _HIDDEN_NUMBER = (
     "These labels are numbers that Excel hides, and the others of their column are "
     "texts or years. They may be a draft or a calculation. If they are not labels, "
     "discard them."
+)
+_SAME_NUMBERS = (
+    "These columns take the same numbers of the file, so one of them probably does not "
+    "have what its name says. If it is a label that these rows do not have, leave it "
+    "empty with Value(None, sheet.name_origin)."
 )
 _MAX_COLUMNS = 4
 
@@ -40,6 +49,7 @@ def check_labels(book: Book, result: Result) -> Report:
     for table in result.tables:
         _check_periods(table, sheets, used, report)
         _check_hidden_numbers(table, sheets, report)
+        _check_same_numbers(table, report)
     return report
 
 
@@ -124,6 +134,48 @@ def _check_hidden_numbers(
                 f"{quote(f'{sheet}!{cell.coordinate}')} has {quote(cell.value)}",
                 is_doubtful=True,
             )
+
+
+def _check_same_numbers(table: Table, report: Report) -> None:
+    """Warn about a label that is a figure of its row or of another one.
+
+    A recipe that wants an empty label can cite a cell that is not empty.
+    """
+    cells: dict[str, list[Place]] = {}
+    for name in table.columns:
+        # A year can be in a column of years and in one of dates.
+        numbers = (row[name] for row in table.rows if not is_period(row[name].value))
+        cells[name] = [
+            place
+            for value in numbers
+            if isinstance(value.value, int | float) and (place := locate(value))
+        ]
+    different = {name: set(places) for name, places in cells.items()}
+    groups: list[dict[str, None]] = []
+    for name, other in combinations(table.columns, 2):
+        if different[name].isdisjoint(different[other]):
+            continue
+        if _are_most_in(cells[name], different[other]) or _are_most_in(
+            cells[other], different[name]
+        ):
+            group = next((g for g in groups if name in g or other in g), None)
+            if group is None:
+                groups.append(group := {})
+            group |= {name: None, other: None}
+    for group in groups:
+        first, second, *_ = group
+        sheet, (row, column) = min(different[first] & different[second])
+        shown = [quote(name) for name in group]
+        report.warn(
+            _SAME_NUMBERS,
+            f"Table {quote(table.name)}: {', '.join(shown[:-1])} and {shown[-1]}, such "
+            f"as {quote(f'{sheet}!{get_column_letter(column)}{row}')}",
+            is_doubtful=True,
+        )
+
+
+def _are_most_in(places: list[Place], others: set[Place]) -> bool:
+    return sum(place in others for place in places) * 2 > len(places)
 
 
 def _is_hidden(sheet: Sheet, position: Position) -> bool:

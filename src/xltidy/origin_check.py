@@ -176,6 +176,8 @@ def _check_empty(place: _Place, finder: "_Finder", report: Report) -> None:
         except _BadOrigin as error:
             report.fail(_MISSING, place.describe(f". {error}"))
             return
+        if origin.startswith((FILE_ORIGIN, SHEET_ORIGIN)):
+            continue  # The file has no cell for it, such as the city of a region.
         content = source.content
         detail = f", which has {_describe_content(content)}"
         if kind is CellType.NOT_CALCULATED:

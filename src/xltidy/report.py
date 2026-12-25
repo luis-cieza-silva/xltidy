@@ -25,7 +25,7 @@ class Finding:
     count: int = 0
     # The examples with more weight go first, and the rest keep their order.
     examples: list[str] = field(default_factory=list)
-    # The tables may have wrong figures, although no check failed.
+    # The tables may have wrong figures or labels, although no check failed.
     is_doubtful: bool = False
     _weights: list[float] = field(default_factory=list)
 
@@ -53,7 +53,7 @@ class Report:
 
     @property
     def has_doubts(self) -> bool:
-        """Tell whether some figures may be wrong, although no check failed."""
+        """Tell whether some figures or labels may be wrong, if no check failed."""
         return any(finding.is_doubtful for finding in self.warnings.values())
 
     def fail(self, message: str, example: str = "", *, weight: float = 0) -> None:

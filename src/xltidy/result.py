@@ -354,7 +354,7 @@ _NO_CELL = (
 )
 _NO_CELL_OF_VALUE = (
     f"{_NO_CELL} For an empty value, use sheet.value(row, column), which cites the "
-    "empty cell."
+    "empty cell, or Value(None, sheet.name_origin) if the file has no cell for it."
 )
 
 

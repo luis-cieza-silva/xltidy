@@ -119,7 +119,7 @@ The recipe chooses the names of the tables, which become the sheets of the saved
 - **Short and simple:** lowercase letters without accents, numbers and `_`, such as `public_sector`. They also work in databases and code. xltidy warns about names that do not follow this, and still saves them.
 - **Stable:** without the year or the name of the file, so the next edition of a report gives the same table.
 
-If a text ends with a mark, such as `2024 (e)` or `April P/`, the recipe should put it in its own column, because it often says that the figure is estimated or preliminary. If a row uses that text and loses the mark, `check` says that some figures may be wrong.
+If a text ends with a mark, such as `2024 (e)` or `April P/`, the recipe should put it in its own column, because it often says that the figure is estimated or preliminary. If a row uses that text and loses the mark, `check` says that some figures or labels may be wrong.
 
 If a unit applies to the whole column, add it to the name, such as `value_usd`.
 
@@ -191,14 +191,20 @@ Finally, it adds up the parts of each total that the recipe declares and compare
 
 - **Failed:** the parts do not add up. It shows the total, the sum and the difference, and never corrects the figures. If rounding explains the difference, it says which tolerance to use.
 - **Warned:** some parts have no number, such as `n.d.`, so the total cannot be verified; the recipe accepted a difference that rounding cannot explain, with the largest ones first; or the recipe declares no totals.
-- **Missing figures:** a total only adds up with a number that no table has, such as a month that the recipe discards as a copy. xltidy also looks for the totals that the recipe does not declare. This is a warning, and it says that some figures may be wrong.
-- **Totals in a table:** a row is the sum of other rows of its table, such as a region in the column of the cities. Its figure is right, but adding up the column counts it twice, so xltidy says that some figures may be wrong. If the recipe declares that total, it is only a note.
+- **Missing figures:** a total only adds up with a number that no table has, such as a month that the recipe discards as a copy. xltidy also looks for the totals that the recipe does not declare. This is a warning, and it says that some figures or labels may be wrong.
+- **Totals in a table:** a row is the sum of other rows of its table, such as a region in the column of the cities. Its figure is right, but adding up the column counts it twice, so xltidy says the same. If the recipe declares that total, it is only a note.
 
-It also says that some figures may be wrong if the columns of a table are periods, such as `sales_january` and `sales_february`, and the recipe discards their headers. Use one row for each period instead: then `check` compares the period with the file. It says the same if a label is a number that Excel hides, and the others of its column are texts or years: it may be a draft.
+A figure can be right and have a wrong label, or none. `check` says that some figures or labels may be wrong if:
 
-If anything fails, nothing is saved and the exit code is not zero. If nothing fails but it ends with `Some figures may be wrong`, the tables have accepted differences, numbers that may stand for missing data, or figures of the file that may be missing. Read those warnings before using the tables.
+- **Periods:** the columns of a table are periods, such as `sales_january` and `sales_february`, and the recipe discards their headers. Use one row for each period instead: then `check` compares the period with the file.
+- **Drafts:** a label is a number that Excel hides, and the others of its column are texts or years.
+- **Figures as labels:** two columns of a table take the same numbers of the file, so one of them does not have what its name says.
+- **Joined sheets:** a table joins several sheets, and what their titles say, such as the measure or the unit, changes and is in no row. For example, one is in soles and the other in dollars.
+- **Lost groups:** the rows are the parts of a total, such as the cities of a region, and no column says of which one. xltidy knows it from the indent of the names, or because they are in the next column.
 
-**Known limits:** a value can cite the right cell under the wrong label, such as the figure of another region, and xltidy does not detect it, unless it makes a total fail. xltidy finds undeclared totals only if they are next to their parts, in the same row or column. If a total is a row of a table, its figures must also be large enough, or in enough rows, to know that the sum is not by chance, and a total that differs from the sum by rounding is not detected.
+If anything fails, nothing is saved and the exit code is not zero. If nothing fails but it ends with `Some figures or labels may be wrong`, the tables have accepted differences, numbers that may stand for missing data, figures of the file that may be missing, or labels like those. Read those warnings before using the tables.
+
+**Known limits:** a value can cite the right cell under the wrong label, such as the figure of another region, and xltidy does not detect it, unless it makes a total fail. If a table loses a text that is the same for all its rows, such as its only unit or its date, xltidy does not detect it either. xltidy finds undeclared totals only if they are next to their parts, in the same row or column. If a total is a row of a table, its figures must also be large enough, or in enough rows, to know that the sum is not by chance, and a total that differs from the sum by rounding is not detected.
 
 ### Saved files
 
@@ -281,11 +287,19 @@ Algunos archivos ponen un número como `-999999.999` donde falta una cifra. `ins
 
 También busca contenido que la receta dejó fuera. Cada celda con contenido debe estar en una tabla o descartada con un motivo. Si falta una fila, una nota o una hoja, falla y dice qué rangos son. Muestra cuántos números del archivo están en las tablas, cuántos son totales y cuántos se descartaron por cada motivo, con sus celdas. Las cuentas cuadran. Lee los motivos, que están entre comillas: los escribe la receta, y xltidy no juzga si son correctos.
 
-Por último, suma las partes de cada total que declara la receta y compara el resultado con el archivo. Si no cuadra, falla y muestra la diferencia, pero nunca corrige las cifras. Si a una parte le falta el número, como `n.d.`, avisa que no se puede verificar. También avisa si la receta no declara totales. Además, busca por su cuenta los totales del archivo, y avisa que puede haber cifras equivocadas si uno solo cuadra con un número que no está en ninguna tabla, como un mes que la receta descartó como copia, o si la receta no declaró ninguno.
+Por último, suma las partes de cada total que declara la receta y compara el resultado con el archivo. Si no cuadra, falla y muestra la diferencia, pero nunca corrige las cifras. Si a una parte le falta el número, como `n.d.`, avisa que no se puede verificar. También avisa si la receta no declara totales. Además, busca por su cuenta los totales del archivo, y avisa que puede haber cifras o etiquetas equivocadas si uno solo cuadra con un número que no está en ninguna tabla, como un mes que la receta descartó como copia, o si la receta no declaró ninguno.
 
-También avisa que puede haber cifras equivocadas si las columnas de una tabla son periodos, como `ventas_enero` y `ventas_febrero`, y la receta descarta sus encabezados. Es mejor una fila por periodo: así `check` compara el periodo con el archivo. Lo mismo avisa si una etiqueta es un número oculto y las demás de su columna son textos o años, porque puede ser un borrador.
+Una cifra puede estar bien y tener una etiqueta equivocada, o ninguna. `check` avisa que puede haber cifras o etiquetas equivocadas si:
 
-Si algo falla, no se guarda nada. Si nada falla pero al final dice `Some figures may be wrong`, las tablas tienen diferencias aceptadas, números que pueden significar que falta el dato, o cifras del archivo que pueden faltar: lee esos avisos antes de usarlas.
+- **Periodos:** las columnas de una tabla son periodos, como `ventas_enero` y `ventas_febrero`, y la receta descarta sus encabezados. Es mejor una fila por periodo: así `check` compara el periodo con el archivo.
+- **Borradores:** una etiqueta es un número oculto y las demás de su columna son textos o años.
+- **Cifras como etiquetas:** dos columnas de una tabla toman los mismos números del archivo, así que una de ellas no tiene lo que dice su nombre.
+- **Hojas unidas:** una tabla une varias hojas, y lo que cambia en sus títulos, como la medida o la unidad, no está en ninguna fila. Por ejemplo, una está en soles y la otra en dólares.
+- **Grupos perdidos:** las filas son las partes de un total, como las ciudades de una región, y ninguna columna dice de cuál. xltidy lo sabe por la sangría de los nombres, o porque están en la columna siguiente.
+
+No detecta si una tabla pierde un texto que es igual en todas sus filas, como su única unidad o su fecha.
+
+Si algo falla, no se guarda nada. Si nada falla pero al final dice `Some figures or labels may be wrong`, las tablas tienen diferencias aceptadas, números que pueden significar que falta el dato, cifras del archivo que pueden faltar, o etiquetas como esas: lee esos avisos antes de usarlas.
 
 El `.xlsx` tiene una hoja por tabla y, al final, la hoja "Generated with xltidy", que dice de dónde salieron las tablas, qué se comprobó, los avisos y lo descartado. Para quitarla, usa `--no-summary`. Con `--format csv` se guarda un CSV por tabla, sin resumen. Si el archivo ya existe, xltidy se detiene, salvo que uses `--overwrite`. Si una tabla no cabe en Excel, tampoco la recorta: se detiene y sugiere CSV.
 
