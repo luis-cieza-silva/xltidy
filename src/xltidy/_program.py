@@ -24,6 +24,9 @@ from xltidy.recipe import InvalidResultError, RecipeBook, RecipeError, Result
 # The size of the name, the recipe and the workbook.
 HEADER = struct.Struct(">IIQ")
 _MAX_MESSAGE = 4_000
+_MARKDOWN = (
+    "That line is Markdown and not Python. Remove it: recipe.py must have only code."
+)
 # The host shows less. This only keeps a recipe from filling the memory.
 _MAX_PRINTED = 20_000
 
@@ -123,7 +126,10 @@ def _describe(error: BaseException, folder: Path) -> str:
     frames = list(details.stack)
     first = next((n for n, f in enumerate(frames) if f.filename == path), len(frames))
     details.stack = traceback.StackSummary.from_list(frames[first:])
-    return "".join(details.format(chain=False)).replace(path, "recipe.py").strip()
+    text = "".join(details.format(chain=False)).replace(path, "recipe.py").strip()
+    if isinstance(error, SyntaxError) and (error.text or "").strip().startswith("```"):
+        text += f"\n{_MARKDOWN}"
+    return text
 
 
 def _locate(error: BaseException, folder: Path) -> str:

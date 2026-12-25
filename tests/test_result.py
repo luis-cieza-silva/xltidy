@@ -111,11 +111,19 @@ def test_a_wrong_range_says_how_to_correct_it(cells, hint):
         (1, Value(2, "Data!B1"), "or its .origins"),
         (Value(2, "Data!B1"), "Data!B1", "is already a Value"),
         (None, None, "sheet.cell gives None"),
+        ("", None, r"For an empty value, use sheet.value\(row, column\)"),
+        ("a", ["Data!B1", None], r"For an empty value, use sheet.value"),
     ],
 )
 def test_a_wrong_value_says_how_to_correct_it(value, origin, hint):
     with pytest.raises(InvalidResultError, match=hint):
         Value(value, origin)
+
+
+def test_a_total_without_a_cell_does_not_need_an_empty_value():
+    with pytest.raises(InvalidResultError, match="sheet.cell gives None") as error:
+        Total(None, ["Data!B1"])
+    assert "sheet.value" not in str(error.value)
 
 
 @pytest.mark.parametrize(

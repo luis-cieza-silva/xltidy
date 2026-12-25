@@ -71,6 +71,9 @@ def test_failures(folder, xlsx_file, body, status, message):
         ("x = 1", "invalid_result", "no function named transform"),
         ("def transform(book:", "crashed", "SyntaxError"),
         ("import something_missing", "crashed", "something_missing"),
+        ("```python\nx = 1\n```", "crashed", "That line is Markdown and not Python"),
+        ("def transform(book):\n    pass\n```\n", "crashed", "line 3\n    ```\n"),
+        ("def transform(book):\n    pass\n```\n", "crashed", "Markdown and not"),
     ],
 )
 def test_recipes_that_cannot_be_loaded(folder, xlsx_file, recipe, status, message):

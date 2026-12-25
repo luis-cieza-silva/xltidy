@@ -352,6 +352,10 @@ _NO_CELL = (
     "None is not an origin such as Table 1!C7. sheet.cell gives None if the cell is "
     "empty, or if it is hidden and the recipe does not use book.with_hidden()."
 )
+_NO_CELL_OF_VALUE = (
+    f"{_NO_CELL} For an empty value, use sheet.value(row, column), which cites the "
+    "empty cell."
+)
 
 
 def _clean_origins(
@@ -362,15 +366,16 @@ def _clean_origins(
 ) -> tuple[str, ...]:
     if isinstance(origins, str) or hasattr(origins, "origin"):
         origins = [origins]
+    no_cell = _NO_CELL if cells_only else _NO_CELL_OF_VALUE
     if origins is None:
-        raise InvalidResultError(_NO_CELL)
+        raise InvalidResultError(no_cell)
     if not isinstance(origins, Iterable):
         raise InvalidResultError(_describe_origin(origins))
     cleaned = []
     for origin in origins:
         text = getattr(origin, "origin", origin)
         if text is None:
-            raise InvalidResultError(_NO_CELL)
+            raise InvalidResultError(no_cell)
         if not isinstance(text, str):
             raise InvalidResultError(_describe_origin(text))
         for prefix in (SHEET_ORIGIN, FILE_ORIGIN):

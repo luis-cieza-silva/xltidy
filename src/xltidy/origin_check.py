@@ -160,7 +160,7 @@ def _check_value(
             finder.corrected.add(key)
             report.warn(_CORRECTED, place.describe(detail))
     if match is None:
-        report.fail(_DIFFERENT, place.describe(detail))
+        report.fail(_DIFFERENT, place.describe(detail + finder.suggest(place.value)))
         return
     if match.lost_zeros:
         report.warn(_LOST_ZEROS, place.describe(detail))
@@ -315,6 +315,7 @@ class _Finder:
         self.fillers = filler_origins(book)
         self._found: dict[str, tuple[Source, CellType | None]] = {}
         self._units: dict[tuple[str, int], list[str]] = {}
+        self._texts: dict[tuple[str, int], dict[str, list[str]]] = {}
 
     def find(self, origin: str) -> tuple[Source, CellType | None]:
         if origin not in self._found:
@@ -331,6 +332,25 @@ class _Finder:
             }
             self._units[sheet, divisor] = list(texts)
         return self._units[sheet, divisor]
+
+    def suggest(self, value: Value) -> str:
+        """Say which cell of the same column has the text of a value, if only one does.
+
+        This is only for texts. The same number can be in a cell that has nothing to do
+        with it, and citing that one would hide a wrong figure.
+        """
+        text, origins = value.value, value.origins
+        is_cell = not origins[0].startswith((FILE_ORIGIN, SHEET_ORIGIN))
+        if not isinstance(text, str) or len(origins) != 1 or not is_cell:
+            return ""
+        sheet, _, column = self._locate(origins[0])
+        if (sheet.name, column) not in self._texts:
+            found = self._texts[sheet.name, column] = {}
+            for (_, number), cell in sheet.cells.items():
+                if number == column and isinstance(cell.value, str):
+                    found.setdefault(_simplify(cell.value), []).append(cell.coordinate)
+        cells = self._texts[sheet.name, column].get(_simplify(text), [])
+        return f". {quote(text)} is in {cells[0]}" if len(cells) == 1 else ""
 
     def correct(self, source: Source) -> Source:
         """Apply the corrections that the recipe declares to a text."""
@@ -381,6 +401,10 @@ class _Finder:
         if name not in self._sheets:
             raise _BadOrigin(f"There is no sheet {quote(name)}.")
         return self._sheets[name]
+
+
+def _simplify(text: str) -> str:
+    return " ".join(text.split()).casefold()
 
 
 def _describe_content(content: object) -> str:
