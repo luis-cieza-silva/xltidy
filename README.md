@@ -53,6 +53,8 @@ xltidy compare reports/
 xltidy compare 2023.xlsx 2024.xlsx
 ```
 
+Give it versions of the same report, as you download them, before cleaning them. It does not need a recipe, and it does not compare a file with its clean table.
+
 It puts the files in order, compares each one with the one before, and says which are read in the same way:
 
 ```
@@ -315,6 +317,8 @@ Si una hoja tiene un área de impresión, `inspect` toma esas filas de sus colum
 xltidy compare reportes/
 xltidy compare 2023.xlsx 2024.xlsx
 ```
+
+Dale versiones del mismo reporte, tal como las descargas, antes de limpiarlas. No necesita una receta, y no compara un archivo con su tabla limpia.
 
 Un reporte que sale cada mes o cada año a veces cambia: una columna nueva mueve a las demás, un nombre ya no es el mismo o la unidad es otra. `compare` ordena los archivos, compara cada uno con el anterior y dice cuáles se leen de la misma manera, cuáles no y qué cambió, con la letra de cada columna antes y ahora. También avisa qué letras tienen ahora otro dato, porque quien lee por letra tomaría otras cifras sin ver ningún error.
 
