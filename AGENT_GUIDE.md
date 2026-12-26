@@ -255,7 +255,8 @@ Look here only for a message that you got, and do not prepare for the others. Ea
 | `The recipe discards numbers. Check the reason.` | If they are totals, declare them. If they are data, add them to a table |
 | `The recipe discards most of the figures of this sheet.` | Look at the sheet. If it has data, put it in a table. If it is a draft, or a copy of another sheet, explain it to the user |
 | `The recipe declares no totals` | If the file has any, declare them. If the message says that it has some, look at the cells that it shows |
-| `These numbers are in no table, but a total of the file includes them.` | A row or a column of data is probably missing, such as a hidden month. Add it. Do not remove the total |
+| `These numbers are in no table, but a total of the file includes them.` | A row or a column of data is probably missing, such as a hidden month, or the taxes next to a subtotal. Add it. Do not remove the total |
+| `These totals cannot be verified, because the file has a number` | The file has no figure there, such as `-999999.999`. There is nothing to correct: keep the total |
 | `These rows are the sum of other rows of their table` | They are totals, such as a region in the column of the cities. Take them out of the table, discard them, and declare them with `Total` |
 | `The recipe declares these totals, and they are also rows` | Take them out of the table and discard them. Keep them only if they are data too, such as an indicator that is the sum of others |
 | `The recipe discards hidden numbers that are similar to the visible table` | They are probably other periods of the same table. Include them with `book.with_hidden()` |

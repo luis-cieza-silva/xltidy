@@ -183,7 +183,7 @@ Then, with both `convert` and `check`, xltidy reads the file again, outside the 
 - **Rejected:** figures that are not in the file, such as sums, rounded numbers, filled gaps, or `n.d.` as zero.
 - **Warned:** numbers and dates that can be read in two ways, codes that lose zeros, numbers that Excel shows in another unit, and numbers that may stand for missing data.
 
-Some files have a number such as `-999999.999` where a figure is missing. `inspect` and `check` warn about negative numbers made only of nines, from `-99`, that appear more than once in the file, and about their sums. The recipe can leave them empty with `Value(None, cell)`, and `check` says how many there are. Any other number that is left empty fails. A sum of one of them with real figures, or one written as text, is not detected.
+Some files have a number such as `-999999.999` where a figure is missing. `inspect` and `check` warn about negative numbers made only of nines, from `-99`, that appear more than once in the file, and about their sums. The recipe can leave them empty with `Value(None, cell)`, and `check` says how many there are. Any other number that is left empty fails. A total with one of them in its place is not compared, and `check` says how many there are. A sum of one of them with real figures, or one written as text, is not detected.
 
 It also looks for content that the recipe left out. Every cell with content must be in a table or discarded with a reason:
 
@@ -294,7 +294,7 @@ Si el archivo o la receta vienen de alguien que no conoces, agrega `--docker`. A
 
 Después, tanto con `convert` como con `check`, xltidy vuelve a leer el archivo por su cuenta y compara cada valor con las celdas que cita. Rechaza cifras que no están en el archivo, como sumas, redondeos o un `n.d.` convertido en cero, y avisa cuando algo es ambiguo.
 
-Algunos archivos ponen un número como `-999999.999` donde falta una cifra. `inspect` y `check` avisan de los números negativos hechos solo de nueves, desde `-99`, que aparecen más de una vez en el archivo, y de sus sumas. La receta puede dejarlos vacíos con `Value(None, celda)`, y `check` dice cuántos son. Cualquier otro número que quede vacío falla. No detectan una suma que los mezcla con cifras reales, ni los que están escritos como texto.
+Algunos archivos ponen un número como `-999999.999` donde falta una cifra. `inspect` y `check` avisan de los números negativos hechos solo de nueves, desde `-99`, que aparecen más de una vez en el archivo, y de sus sumas. La receta puede dejarlos vacíos con `Value(None, celda)`, y `check` dice cuántos son. Cualquier otro número que quede vacío falla. Un total que tiene uno de ellos en su lugar no se compara, y `check` dice cuántos son. No detectan una suma que los mezcla con cifras reales, ni los que están escritos como texto.
 
 También busca contenido que la receta dejó fuera. Cada celda con contenido debe estar en una tabla o descartada con un motivo. Si falta una fila, una nota o una hoja, falla y dice qué rangos son. Muestra cuántos números del archivo están en las tablas, cuántos son totales y cuántos se descartaron por cada motivo, con sus celdas. Las cuentas cuadran. Lee los motivos, que están entre comillas: los escribe la receta, y xltidy no juzga si son correctos. Si la receta descarta más cifras de una hoja de las que pone en las tablas, avisa que pueden faltar datos; si las tablas no tienen ninguna cifra, falla.
 
