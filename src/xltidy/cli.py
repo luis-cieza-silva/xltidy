@@ -36,7 +36,7 @@ _ForAI = Annotated[
     typer.Option(
         "--ai",
         metavar=_FLAG,
-        help="Print every detail in compact text, for an AI agent. Without it, the "
+        help="Print compact text with exact values, for an AI agent. Without it, the "
         "output is for people.",
     ),
 ]
@@ -84,6 +84,15 @@ def inspect(
             f"By default it is {DEFAULT_CELL_LIMIT:,}, or fewer if they are long.",
         ),
     ] = None,
+    all_numbers: Annotated[
+        bool,
+        typer.Option(
+            "--all-numbers",
+            metavar=_FLAG,
+            help="With --ai, show every number of a sheet or range. Without it, a long "
+            "run of numbers in a row shows only the first and the last one.",
+        ),
+    ] = False,
     only_sheets: Annotated[
         bool,
         typer.Option(
@@ -110,15 +119,21 @@ def inspect(
 
     Without options, show the list of sheets and the first rows of one.
     """
-    has_cell_options = any(option is not None for option in (sheet, cell_range, limit))
+    has_cell_options = all_numbers or any(
+        option is not None for option in (sheet, cell_range, limit)
+    )
     try:
         if only_sheets and has_cell_options:
             raise RequestError(
-                "--list-sheets cannot be used with --sheet, --range or --limit."
+                "--list-sheets cannot be used with --sheet, --range, --limit or "
+                "--all-numbers."
             )
-        if differences and (only_sheets or cell_range is not None or limit):
+        if differences and (
+            only_sheets or cell_range is not None or limit or all_numbers
+        ):
             raise RequestError(
-                "--differences cannot be used with --list-sheets, --range or --limit."
+                "--differences cannot be used with --list-sheets, --range, --limit or "
+                "--all-numbers."
             )
         if for_ai and as_json:
             raise RequestError("Use --ai or --json, not both.")
@@ -130,7 +145,9 @@ def inspect(
         elif not has_cell_options:
             result = summarize(book)
         else:
-            result = show_cells(book, sheet, cell_range, limit)
+            # People see a table, and programs need every value.
+            short = for_ai and not all_numbers
+            result = show_cells(book, sheet, cell_range, limit, short_numbers=short)
     except (ReadError, RequestError) as error:
         typer.echo(f"Error: {error}", err=True)
         raise typer.Exit(code=1) from error

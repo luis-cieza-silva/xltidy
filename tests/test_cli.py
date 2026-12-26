@@ -113,6 +113,29 @@ def test_inspect_errors_leave_the_output_empty(xlsx_file, options, message):
     assert message in result.stderr
 
 
+@pytest.mark.parametrize(
+    ("view", "is_short"),
+    [
+        (["--ai"], True),
+        (["--ai", "--all-numbers"], False),
+        (["--json"], False),
+        ([], False),
+    ],
+)
+def test_only_the_text_for_agents_leaves_out_numbers(tmp_path, view, is_short):
+    workbook = Workbook()
+    workbook.active.append(["North", 11, 22, 33, 44, 55])
+    file = tmp_path / "report.xlsx"
+    workbook.save(file)
+
+    result = runner.invoke(app, ["inspect", str(file), "--sheet", "1", *view])
+
+    assert result.exit_code == 0
+    assert ("3 more numbers" in result.stdout) == is_short
+    assert ("33" in result.stdout) != is_short
+    assert "left_out" not in result.stdout.partition('"cells": ')[2]
+
+
 def test_inspect_lists_the_sheets(xlsx_file):
     text = runner.invoke(app, ["inspect", str(xlsx_file), "--list-sheets", "--ai"])
     data = runner.invoke(app, ["inspect", str(xlsx_file), "--list-sheets", "--json"])
@@ -147,6 +170,8 @@ def test_inspect_prints_the_differences(tmp_path, view):
         ["--list-sheets", "--differences"],
         ["--differences", "--range", "A1"],
         ["--differences", "--sheet", "1", "--limit", "5"],
+        ["--differences", "--all-numbers"],
+        ["--list-sheets", "--all-numbers"],
     ],
 )
 def test_inspect_does_not_ignore_options_that_do_not_go_together(xlsx_file, options):

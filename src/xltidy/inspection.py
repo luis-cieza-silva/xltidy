@@ -1,7 +1,8 @@
 """Describe a workbook in a size that fits in the context of an agent.
 
 Each function returns plain data, ready for JSON. `render` turns the same data into
-text, so both outputs always say the same.
+text, so both outputs always say the same. The only numbers that the text leaves out are
+the ones marked as `left_out`, and `show_cells` marks them only if it is asked to.
 """
 
 import json
@@ -11,6 +12,7 @@ from collections import Counter
 from collections.abc import Iterable
 from dataclasses import asdict, replace
 from datetime import date, datetime, time, timedelta
+from itertools import groupby
 from string import ascii_uppercase, digits
 
 from openpyxl.utils import (
@@ -20,6 +22,7 @@ from openpyxl.utils import (
 )
 
 from xltidy._conversions import is_blank
+from xltidy._dates import is_period
 from xltidy._shared import is_invisible
 from xltidy.book import Book, BookWarning, Cell, CellType, Range, Sheet
 from xltidy.hidden import HiddenBlock, find_hidden, join_consecutive
@@ -39,6 +42,8 @@ _MAX_LISTED_IN_DETAIL = 100
 _MAX_EXAMPLES = 5
 # With fewer cells, the marks are shorter next to each one.
 _MIN_SHARED_MARKS = 3
+# In a shorter run of numbers, leaving out the middle saves nothing.
+_MIN_LONG_RUN = 4
 
 # "3", "-1", "sheet3" or "sheet-1".
 _SHEET_POSITION = re.compile(r"(?:sheet)?(-?\d+)", re.IGNORECASE)
@@ -219,10 +224,13 @@ def show_cells(
     sheet_name: str | None,
     cell_range: str | None,
     limit: int | None = None,
+    *,
+    short_numbers: bool = False,
 ) -> dict:
     """Describe one sheet, with all the cells in the range up to the limit.
 
-    Without a limit, the text has a maximum size too.
+    Without a limit, the text has a maximum size too. With `short_numbers`, the text has
+    only the first and the last number of each long run in a row.
     """
     sheet, notices = _find_sheet(book, sheet_name)
     if cell_range is None:
@@ -234,6 +242,12 @@ def show_cells(
         for position, cell in sorted(sheet.cells.items())
         if block is not None and position in block
     ]
+    described = [
+        _describe_cell(cell) | ({"hidden": True} if sheet.is_hidden(cell) else {})
+        for cell in cells
+    ]
+    if short_numbers:
+        _leave_out_numbers(described)
     basics = {
         "file": book.name,
         "type": str(book.file_type),
@@ -244,13 +258,7 @@ def show_cells(
 
     def show(count: int) -> dict:
         shown = cells[:count]
-        result = basics | {
-            "cells": [
-                _describe_cell(cell)
-                | ({"hidden": True} if sheet.is_hidden(cell) else {})
-                for cell in shown
-            ],
-        }
+        result = basics | {"cells": described[:count]}
         if len(shown) < len(cells):
             rest = cells[len(shown)]
             options = f"--limit {len(cells)} to see all"
@@ -264,7 +272,11 @@ def show_cells(
             )
         return result
 
-    most = min(len(cells), limit or DEFAULT_CELL_LIMIT)
+    # A row can have hundreds of numbers that are left out, so there only the size of
+    # the text matters.
+    most = min(
+        len(cells), limit or (len(cells) if short_numbers else DEFAULT_CELL_LIMIT)
+    )
     # Do not cut a row in half, unless it is the only one.
     ends = [n for n in range(1, most) if cells[n].row != cells[n - 1].row]
     if most == len(cells) or not ends or cells[most].row != cells[most - 1].row:
@@ -303,6 +315,13 @@ def render(data: dict) -> str:
     if "cells" in data:
         where = f" in {data['range']}" if data["range"] else ""
         lines += ["", f"Cells{where}:" if data["cells"] else f"No cells{where}."]
+        if any("left_out" in cell for cell in data["cells"]):
+            # Agents say that they need the figures, and then read every one.
+            lines.append(
+                "  (Long runs of numbers show only the first and the last one. A "
+                "recipe copies them and check compares each one, so you do not need to "
+                "read them. To see them, add --all-numbers.)"
+            )
         lines += _render_rows(data["cells"], formats)
     if "omitted" in data:
         lines += ["", data["omitted"]]
@@ -559,6 +578,30 @@ def _describe_cell(cell: Cell, max_text: int | None = None) -> dict:
     return description
 
 
+def _leave_out_numbers(cells: list[dict]) -> None:
+    """Mark the numbers between the first and the last one of each long run in a row.
+
+    Everything that says something about the table ends a run: a text, a period, an
+    empty cell, or another format or mark.
+    """
+    run: list[dict] = []
+    last = None
+    for cell in [*cells, None]:
+        # Where it is, and what the cells of a run have in common.
+        this = None
+        if cell and cell["type"] == CellType.NUMBER and not is_period(cell["value"]):
+            marks = {k: v for k, v in cell.items() if k not in ("cell", "value")}
+            this = (_find_row(cell["cell"]), _find_column(cell["cell"]), marks)
+        if not (this and last and this == (last[0], last[1] + 1, last[2])):
+            if len(run) >= _MIN_LONG_RUN:
+                for middle in run[1:-1]:
+                    middle["left_out"] = True
+            run = []
+        if this:
+            run.append(cell)
+        last = this
+
+
 def _plain_value(value):
     if isinstance(value, datetime | date | time):
         return value.isoformat()
@@ -753,6 +796,11 @@ def _find_row(place: str) -> int:
     return int(place.split(":")[0].lstrip(ascii_uppercase))
 
 
+def _find_column(coordinate: str) -> int:
+    """Return 2 for "B9"."""
+    return column_index_from_string(coordinate.rstrip(digits))
+
+
 def _render_rows(
     cells: list[dict], formats: dict[str, str], left_out: dict[str, int] | None = None
 ) -> list[str]:
@@ -770,24 +818,26 @@ def _render_rows(
 
 def _render_row(row: list[dict], formats: dict[str, str]) -> list[str]:
     """Write each cell with its marks, or once at the end if many cells share them."""
-
-    def find_column(cell: dict) -> int:
-        return column_index_from_string(cell["cell"].rstrip(digits))
-
     runs: list[tuple[list[str], list[dict]]] = []
     for cell in row:
         marks = _name_marks(cell, formats)
         if runs and marks == runs[-1][0]:
             run = runs[-1][1]
             # A range must not cover a cell that is not here, such as a hidden one.
-            if find_column(cell) == find_column(run[-1]) + 1:
+            if _find_column(cell["cell"]) == _find_column(run[-1]["cell"]) + 1:
                 run.append(cell)
                 continue
         runs.append((marks, [cell]))
     texts, shared = [], []
     for marks, run in runs:
         is_shared = bool(marks) and len(run) >= _MIN_SHARED_MARKS
-        texts += [_render_cell(cell, formats, with_marks=not is_shared) for cell in run]
+        for is_left_out, cells in groupby(run, key=lambda cell: "left_out" in cell):
+            if is_left_out:
+                texts.append(f"... {len(list(cells)):,} more numbers ...")
+                continue
+            texts += [
+                _render_cell(cell, formats, with_marks=not is_shared) for cell in cells
+            ]
         if is_shared:
             where = f"{run[0]['cell']}:{run[-1]['cell']}"
             shared.append(f"[{', '.join(marks)}] in {where}")

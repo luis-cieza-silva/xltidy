@@ -46,7 +46,7 @@ xltidy inspect report.xlsx --ai
 xltidy check report.xlsx --recipe recipe.py --ai
 ```
 
-It prints exact values and every detail in plain text, including the format of each cell. The summary of `inspect` has a size limit, so it fits in the context of the agent, and shows only what changes in the sheets with the same layout as another one. For programs, `inspect` also has `--json`.
+It prints exact values in plain text, with the format of each cell. If a row has many numbers together, `inspect` shows only the first and the last one and says how many there are, because the recipe copies them and `check` compares each one with the file. Add `--all-numbers` to see them all. The summary of `inspect` has a size limit, so it fits in the context of the agent, and shows only what changes in the sheets with the same layout as another one. For programs, `inspect` also has `--json`.
 
 ## Use it with an AI agent
 
@@ -253,7 +253,7 @@ Los reportes suelen repetir una tabla en muchas hojas, como una por año. `inspe
 
 xltidy lee archivos `.xlsx` y `.xls`. Si el archivo es `.xlsm`, `.xlsb` u `.ods`, o tiene contraseña, el error lo dice y explica cómo obtener una copia que sí pueda leer. Mira el contenido, así que no importa si la extensión está mal.
 
-Todos los comandos muestran por defecto una vista para personas, que acorta textos y redondea números largos. Un agente de IA debe agregar `--ai`, que muestra los valores exactos y todos los detalles en texto simple. `inspect` también tiene `--json`, para programas.
+Todos los comandos muestran por defecto una vista para personas, que acorta textos y redondea números largos. Un agente de IA debe agregar `--ai`, que muestra los valores exactos en texto simple, con el formato de cada celda. Si una fila tiene muchos números seguidos, `inspect` muestra solo el primero y el último y dice cuántos hay, porque la receta los copia y `check` compara cada uno con el archivo. Con `--all-numbers` se ven todos. `inspect` también tiene `--json`, para programas.
 
 Si una hoja tiene un área de impresión, `inspect` toma esas filas de sus columnas y dice cuánto contenido queda fuera: cálculos auxiliares, notas o datos, como los años más recientes, si nadie actualizó el área. Si hay contenido justo al lado, `inspect` avisa en qué columnas puede continuar la tabla. Para verlas usa `--range`, porque solo se muestran las primeras celdas de cada fila. El área es solo una pista: la receta igual debe usar o descartar todo. Las recetas pueden leerla con `sheet.print_areas`.
 
