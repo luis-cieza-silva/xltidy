@@ -8,6 +8,9 @@ import typer
 
 from xltidy.book import ReadError
 from xltidy.checks import DOUBTS, Checked, run_checks
+from xltidy.compare import EXTENSIONS, compare_files, find_files
+from xltidy.compare_view import as_data, tell
+from xltidy.compare_view import render as render_comparison
 from xltidy.human import Screen
 from xltidy.inspection import (
     DEFAULT_CELL_LIMIT,
@@ -50,6 +53,7 @@ _ForAI = Annotated[
   3. Test the recipe:         xltidy check report.xlsx --recipe recipe.py
   4. Save the tables:         xltidy convert report.xlsx --recipe recipe.py
 
+To know which files of a folder changed their form, use the command compare.
 To see the options of a command: xltidy check --help"""
 )
 def main() -> None:
@@ -163,6 +167,59 @@ def inspect(
         Screen().show_sheet(result)
     else:
         Screen().show_summary(result, list_sheets(book), str(file))
+
+
+@app.command(
+    epilog="""Examples:
+
+  xltidy compare reports/
+  xltidy compare 2023.xlsx 2024.xlsx
+  xltidy compare reports/ --ai
+
+The exit code is 0 if all have the same form, 1 if something changed, and 2 if a file
+could not be compared."""
+)
+def compare(
+    paths: Annotated[
+        list[Path],
+        typer.Argument(
+            exists=True,
+            metavar="<folder or files>",
+            help="A folder with Excel files, or two or more files.",
+        ),
+    ],
+    for_ai: _ForAI = False,
+    as_json: Annotated[
+        bool, typer.Option("--json", metavar=_FLAG, help="Print JSON, for programs.")
+    ] = False,
+) -> None:
+    """Say which Excel files changed their form, and what changed.
+
+    The form is where each column is and its name, the unit and the sheets. New
+    figures, dates, notes and rows are not a change.
+    """
+    files = find_files(paths)
+    error = None
+    if for_ai and as_json:
+        error = "Use --ai or --json, not both."
+    elif len(files) < 2:
+        found = "is only one Excel file" if files else "are no Excel files"
+        kinds = ", ".join(sorted(EXTENSIONS))
+        error = f"There {found} to compare ({kinds}). It needs two or more."
+    if error:
+        typer.echo(f"Error: {error}", err=True)
+        raise typer.Exit(code=2)
+    comparison = compare_files(files)
+    if as_json:
+        typer.echo(json.dumps(as_data(comparison), ensure_ascii=False))
+    elif for_ai:
+        typer.echo(render_comparison(comparison))
+    else:
+        Screen().show_lines(tell(comparison))
+    if comparison.problems:
+        raise typer.Exit(code=2)
+    if comparison.has_changes:
+        raise typer.Exit(code=1)
 
 
 _Recipe = Annotated[
