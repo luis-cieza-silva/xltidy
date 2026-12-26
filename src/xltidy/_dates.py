@@ -41,6 +41,20 @@ _YEAR = re.compile(r"(?<!\d)([12][0-9]{3})(?!\d)")
 _FULL_DATE = re.compile(
     r"(?<!\d)([0-9]{1,4})([-/.])([0-9]{1,2})\2([0-9]{4}|[0-9]{1,2})(?!\d)"
 )
+# 2024-05, 202405 and 2024-05-31, inside of a longer text. Then 05-2024.
+_NUMBERED_MONTH = re.compile(
+    r"(?<!\d)((?:19|20)[0-9]{2})[-/. ]?(0[1-9]|1[0-2])(?:[0-3][0-9])?(?!\d)"
+)
+_MONTH_FIRST = re.compile(r"(?<!\d)(0[1-9]|1[0-2])[-/. ]((?:19|20)[0-9]{2})(?!\d)")
+# Several together are one: "31 de diciembre de 2024", "Jan-Mar 25".
+_PERIOD = (
+    rf"(?:[0-9]{{1,2}}(?:\s+de\s+|[\s./-]*))?{_MONTH}(?:[\s.'’/-]*[0-9]{{1,2}}(?!\d))?"
+    r"|(?<!\d)[0-9]{1,4}[-/.][0-9]{1,2}[-/.](?:[0-9]{4}|[0-9]{1,2})(?!\d)"
+    r"|(?<!\d)(?:19|20)[0-9]{2}(?!\d)"
+)
+_PERIODS = re.compile(
+    rf"(?:{_PERIOD})(?:(?:[\s.,'’/–-]|del?\b|a\b|to\b)*(?:{_PERIOD}))*"
+)
 _COMPACT = re.compile(r"([12][0-9]{3})(0[1-9]|1[0-2])([0-3][0-9])?")
 _YEAR_MONTH = re.compile(r"([12][0-9]{3})[-/.]([0-9]{1,2})")
 _MONTH_YEAR = re.compile(r"([0-9]{1,2})[-/.]([12][0-9]{3})")
@@ -101,7 +115,7 @@ def _find_full_date(value: date, found: list[tuple]) -> DateReading | None:
 def _find_parts(content: object) -> _Parts:
     if isinstance(content, date):
         return _Parts({content.year}, {content.month}, {content.day})
-    text = _simplify(str(content))
+    text = simplify_letters(str(content))
     if re.fullmatch("[0-9]{1,2}", text) and 1 <= int(text) <= 31:
         return _Parts(alone=int(text))
     if match := _COMPACT.fullmatch(text):
@@ -164,7 +178,7 @@ def is_period(content: object) -> bool:
         return 1900 <= content <= 2100 and content == int(content)
     if not isinstance(content, str):
         return False
-    text = _simplify(content)
+    text = simplify_letters(content)
     words = re.findall(r"[^\W\d_]+", text)
     # "Growth 2024" is another figure. Short words are marks, or a preposition.
     if any(len(word) > 2 and word not in _MONTHS for word in words):
@@ -172,10 +186,26 @@ def is_period(content: object) -> bool:
     return any(word in _MONTHS for word in words) or bool(_YEAR.search(text))
 
 
-def _simplify(text: str) -> str:
+def simplify_letters(text: str) -> str:
     """Remove accents and capital letters: março is marco."""
     decomposed = unicodedata.normalize("NFD", text.casefold().strip())
     return "".join(c for c in decomposed if not unicodedata.combining(c))
+
+
+def find_latest_year_month(text: str) -> tuple[int, int] | None:
+    """Return the last year of a text and its month, or 0 if it does not say it."""
+    numbers = [(int(m[1]), int(m[2])) for m in _NUMBERED_MONTH.finditer(text)]
+    numbers += [(int(m[2]), int(m[1])) for m in _MONTH_FIRST.finditer(text)]
+    if numbers:
+        return max(numbers)
+    parts = _find_parts(text)
+    years = [year for year in parts.years if 1900 <= year <= 2100]
+    return (max(years), max(parts.months, default=0)) if years else None
+
+
+def hide_periods(text: str) -> str:
+    """Return the text without accents or capital letters, and "#" for each period."""
+    return _PERIODS.sub("#", simplify_letters(text))
 
 
 def as_plain_date(value: object) -> object:
