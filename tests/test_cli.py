@@ -133,6 +133,7 @@ def test_only_the_text_for_agents_leaves_out_numbers(tmp_path, view, is_short):
     assert result.exit_code == 0
     assert ("3 more numbers" in result.stdout) == is_short
     assert ("33" in result.stdout) != is_short
+    assert "left_out" not in result.stdout.partition('"cells": ')[2]
 
 
 def test_inspect_lists_the_sheets(xlsx_file):

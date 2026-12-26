@@ -413,6 +413,14 @@ def test_what_is_not_a_figure_is_never_left_out(middle):
     assert ("D1" in line) == (middle is not None)
 
 
+def test_a_row_of_texts_is_whole():
+    book = make_cells(*make_row("Store", "Units", "Sales", "Cost", "Margin", "Tax"))
+
+    [line] = read_rows(book)
+
+    assert line.count(" | ") == 5 and "more numbers" not in line
+
+
 @pytest.mark.parametrize("marks", [{"bold": True}, {"number_format": "0%"}])
 def test_a_number_with_other_marks_is_never_left_out(marks):
     cells = make_row(1, 2, 3, 4, 5, 6, 7, 8, 9)
@@ -458,6 +466,9 @@ def test_numbers_that_are_left_out_do_not_use_the_limit_of_cells():
     output = render(show_cells(make_cells(*longer), None, None, short_numbers=True))
     assert 10_000 < len(output) <= 12_000
     assert "to see the rest" in output
+    # With every number, the limit of cells is there even if the text is short.
+    small = [c for n in range(1, 51) for c in make_row(*range(1, 23), row=n)]
+    assert len(show_cells(make_cells(*small), None, None)["cells"]) == 45 * 22
     # An explicit limit counts every cell.
     data = show_cells(book, None, None, limit=400, short_numbers=True)
     assert len(data["cells"]) == 400
