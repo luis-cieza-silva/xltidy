@@ -9,6 +9,8 @@ Two rules come before everything else:
 
 ## Steps
 
+Work in small steps: **read one table, write its recipe, check it, and go on from there.** Do not plan the whole recipe before the first check, do not guess what `check` will say, and do not add up figures yourself. Run it and read the answer: it takes seconds.
+
 1. **See what the file has.** Read every warning.
 
    ```
@@ -17,31 +19,35 @@ Two rules come before everything else:
 
    If the command does not exist, stop and tell the user. Do not install a package with that name from the internet, and do not go on without xltidy.
 
-2. **Read whole every sheet that does not say `Same layout as`.** The summary has only a sample of it: some rows, and 8 cells of each row. Never write a recipe from a sample.
+2. **Read the first sheet with data, and no other yet.** The summary is only a sample, and a recipe cannot be written from it.
 
    ```
    xltidy inspect report.xlsx --ai --sheet "Table 1"
    ```
 
-   If it does not fit at once, the last line says which `--range` has the rest. Read it too: notes, the last rows and columns, and hidden content are often there.
+   A long run of numbers shows only the first and the last one. You do not need the others: the recipe copies them, and `check` compares each one with the file. If the sheet does not fit at once, its first table is enough for now.
 
-   **Do not read whole a sheet that says `Same layout as "Table 1"`.** After `Everything that changes` you have all of it: what is not there is the same as in `Table 1`. `Other figures` are ranges where only the numbers are different, and you do not need to see them: the recipe copies them, and `check` compares each one with the file. One loop can read all these sheets, but look at every title, unit, period and mark that changes.
-
-   If it says `Part of what changes`, or only how many changes there are, add `--differences --sheet "Table 2"` to see them all.
-
-3. **Decide the tables** (see below), and then write `recipe.py`.
-
-4. **Check it.** Run the check as soon as you have a first version, and again after every change: it finds problems faster than reading your own code. Fix the cause of each failure, and repeat until it says `Result: passed`.
+3. **Write `recipe.py` for that table only, and check it at once.** Put in it the figures and their labels, without totals or discards.
 
    ```
    xltidy check report.xlsx --recipe recipe.py --ai
    ```
 
-5. **Read the warnings.** They do not stop you, but each one needs a reason. If the result says `Some figures or labels may be wrong`, correct the recipe, or explain to the user why they are right.
+   This check fails, and that is expected: it says how many cells of each sheet are left out. That is your list of what to do next.
 
-6. **Compare figures with the file yourself.** The check cannot tell if a figure is under the wrong label, such as the figure of one region in the row of another. Take about 10 figures and look at each one and all its labels with `--range`: the first, the last, the newest period, the deepest level, a hidden one if there are any, and some from the sheets that you did not read whole.
+4. **Go on until nothing is left out.** Add one thing and run the check, again and again: the rest of the sheet, each of the other sheets, the totals, and at the end the discards. **Never discard cells that you have not read.**
 
-7. **Report.** Say which tables you made, what you discarded and why, and every doubt.
+   - **Read whole every sheet that does not say `Same layout as`.** If it does not fit at once, the last line says which `--range` has the rest. Notes, the last rows and columns, and hidden content are often there.
+   - **Do not read whole a sheet that says `Same layout as "Table 1"`.** After `Everything that changes` you have all of it. `Other figures` are ranges where only the numbers are different. One loop can read all these sheets, but look at every title, unit, period and mark that changes.
+   - If it says `Part of what changes`, or only how many changes there are, add `--differences --sheet "Table 2"` to see them all.
+
+5. **Fix the cause of each failure**, until it says `Result: passed`.
+
+6. **Read the warnings.** They do not stop you, but each one needs a reason. If the result says `Some figures or labels may be wrong`, correct the recipe, or explain to the user why they are right.
+
+7. **Compare figures with the file yourself.** The check cannot tell if a figure is under the wrong label, such as the figure of one region in the row of another. Take about 10 figures and look at each one and all its labels with `--range` and `--all-numbers`: the first, the last, the newest period, the deepest level, a hidden one if there are any, and some from the sheets that you did not read whole.
+
+8. **Report.** Say which tables you made, what you discarded and why, and every doubt.
 
 To save the tables, use `xltidy convert` with the same options. Add `--docker` to run the recipe isolated, if the file comes from someone unknown or the user asks for it. It needs Docker running.
 
@@ -50,12 +56,12 @@ To save the tables, use `xltidy convert` with the same options. Add `--docker` t
 - **One row for each figure.** The other columns are its labels: region, product, date, unit. Years and months in the header become values of a column, not columns.
 - **Repeat the labels** of groups and titles in every row. A hierarchy uses one column for each level, always the same one: `region`, `store`. A level that a row does not have is empty: `Value(None, sheet.name_origin)`.
 - **One table for each topic.** Sheets with the same structure go in one table, with what makes them different in a column, such as the year in the name of the sheet, or the measure and the unit in the title. Put different topics in different tables.
-- **Totals are not rows.** Declare them with `Total` and discard them. A region is not one more city, and its row without a city is a total too. The same applies to shares that add up, such as a total of 100 %. The exception is a figure that cannot be added up from its parts, such as an average or a growth rate: that is data, so keep it.
+- **Totals are not rows.** Declare them with `Total` and also discard them: they need both. A region is not one more city, and its row without a city is a total too. The same applies to shares that add up, such as a total of 100 %. The exception is a figure that cannot be added up from its parts, such as an average or a growth rate: that is data, so keep it.
 - **Units.** Every table must say the unit that the file gives. It can be in the title, a header, the label of a row, a heading between the rows or a note below. If the unit changes between rows, use a column `unit`. If it is the same for the whole column, it can go in the name: `value_usd`.
-- **Use the number that the file saves, with its own unit.** Excel can save 1234567 and show 1,235 under "thousands of dollars". Then the figure is 1234567 and its unit is dollars, so do not copy "thousands of dollars" from the title: write `Value("dollars", unit)`, where `unit` is the cell of the title, with the word as the file writes it. `inspect` warns about these formats. If the format does not divide the number, the unit of the title applies as it is: keep `Value("thousands of dollars", unit)`, and not only "dollars".
+- **Use the number that the file saves, with its own unit.** Excel can save 1234567 and show 1,235 under "thousands of dollars". Then the figure is 1234567 and its unit is dollars, so do not copy "thousands of dollars" from the title: write `Value("dollars", unit)`, where `unit` is the cell of the title. Use the word of the file: if it says `US$`, write `US$`. `inspect` warns about these formats. If the format does not divide the number, the unit of the title applies as it is: keep `Value("thousands of dollars", unit)`, and not only "dollars".
 - **Do not change figures.** Never add, round, or fill gaps. A mark such as `n.d.` or `...` is not zero: keep it as it is with `sheet.value`, and tell the user, unless the file explains what it means.
 - **Split what is joined.** `2024 (e)` is the year 2024 and the mark `(e)`. Notes that explain marks can go in a table of notes, or be discarded with a reason.
-- **Names** of tables and columns: in the language of the file, about the content, without the year, and with lowercase letters without accents, numbers and `_`: `sales_by_store`, not `Table1` or `sales_2024`. The name of a table has up to 31 characters, the limit of an Excel sheet.
+- **Names** of tables and columns: in the language of the file, about the content and without the year: `sales_by_store`, not `Table1` or `sales_2024`. Use only lowercase letters without accents, digits and `_`. The name of a table has up to 31 characters, the limit of an Excel sheet.
 
 ## The recipe
 
@@ -222,7 +228,7 @@ Reports hide older periods of the same table, and also calculations and copies. 
 
 ## If the check fails
 
-Each message shows only some examples. Fix the cause, not the examples.
+Look here only for a message that you got, and do not prepare for the others. Each message shows only some examples. Fix the cause, not the examples.
 
 | Message | What to do |
 |---|---|

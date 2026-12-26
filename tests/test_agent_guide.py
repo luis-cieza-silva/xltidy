@@ -5,11 +5,13 @@ import re
 from pathlib import Path
 
 import pytest
+import typer
 import xlsxwriter
 
 import xltidy
 import xltidy.recipe
 from xltidy.checks import run_checks
+from xltidy.cli import app
 from xltidy.read import read_book
 from xltidy.recipe import RecipeBook, RecipeCell, RecipeSheet
 from xltidy.review import review_recipe
@@ -76,6 +78,18 @@ def test_the_guide_has_everything_that_a_recipe_returns():
     received = {"RecipeBook", "RecipeCell", "RecipeSheet", "InvalidResultError"}
     for name in set(xltidy.recipe.__all__) - received:
         assert f"{name}(" in GUIDE
+
+
+def test_the_options_of_the_guide_exist():
+    options = {
+        option
+        for command in typer.main.get_command(app).commands.values()
+        for parameter in command.params
+        for option in parameter.opts
+    }
+    named = set(re.findall(r"(?<![\w-])--[a-z][a-z-]*", GUIDE))
+    assert len(named) > 5
+    assert named <= options
 
 
 def test_the_messages_of_the_guide_exist():

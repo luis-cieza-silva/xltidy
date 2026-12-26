@@ -364,6 +364,105 @@ def test_detail_of_a_row_longer_than_the_size_limit():
     assert len(show_cells(book, None, None)["cells"]) == 30
 
 
+def make_row(*values, row=1, **marks):
+    """Return a row of cells from the column A. None leaves its cell empty."""
+    kinds = {str: CellType.TEXT, datetime: CellType.DATE}
+    return [
+        Cell(row, column, value, kinds.get(type(value), CellType.NUMBER), **marks)
+        for column, value in enumerate(values, start=1)
+        if value is not None
+    ]
+
+
+def read_rows(book, **options):
+    """Return the lines of the cells, without the note about the numbers."""
+    output = render(show_cells(book, None, None, short_numbers=True, **options))
+    lines = output.split("\nCells in ")[1].splitlines()[1:]
+    return [line.strip() for line in lines if not line.startswith("  (Long runs")]
+
+
+def test_a_long_run_of_numbers_shows_the_first_and_the_last():
+    book = make_cells(*make_row("North", 10.5, 11, 12, 13.25))
+
+    assert read_rows(book) == [
+        'A1 "North" | B1 10.5 | ... 2 more numbers ... | E1 13.25'
+    ]
+    output = render(show_cells(book, None, None, short_numbers=True))
+    assert "To see them, add --all-numbers" in output
+    # Only the text for agents is shorter: programs and people get every number.
+    whole = show_cells(book, None, None)
+    assert "left_out" not in json.dumps(whole)
+    assert "C1 11 | D1 12" in render(whole)
+    assert "--all-numbers" not in render(whole)
+
+
+def test_a_short_run_of_numbers_is_whole():
+    book = make_cells(*make_row("North", 10.5, 11, 12))
+
+    assert read_rows(book) == ['A1 "North" | B1 10.5 | C1 11 | D1 12']
+    output = render(show_cells(book, None, None, short_numbers=True))
+    assert "--all-numbers" not in output
+
+
+@pytest.mark.parametrize("middle", ["n.d.", None, 2024, datetime(2024, 1, 31)], ids=str)
+def test_what_is_not_a_figure_is_never_left_out(middle):
+    """A text, an empty cell or a period says something about the table."""
+    [line] = read_rows(make_cells(*make_row(1, 2, 3, middle, 5, 6, 7)))
+
+    assert "more numbers" not in line
+    assert ("D1" in line) == (middle is not None)
+
+
+@pytest.mark.parametrize("marks", [{"bold": True}, {"number_format": "0%"}])
+def test_a_number_with_other_marks_is_never_left_out(marks):
+    cells = make_row(1, 2, 3, 4, 5, 6, 7, 8, 9)
+    cells[4] = replace(cells[4], **marks)
+
+    [line] = read_rows(make_cells(*cells))
+
+    assert "A1 1 | ... 2 more numbers ... | D1 4 | E1 5 [" in line
+    assert "] | F1 6 | ... 2 more numbers ... | I1 9" in line
+
+
+def test_a_run_with_marks_says_where_they_are():
+    [line] = read_rows(make_cells(*make_row(1, 2, 3, 4, bold=True)))
+
+    assert line == "A1 1 | ... 2 more numbers ... | D1 4 | [bold] in A1:D1"
+
+
+def test_a_hidden_column_ends_a_run_of_numbers():
+    sheet = Sheet("Data", 1, hidden_columns={5})
+    sheet.cells = {(1, c.column): c for c in make_row(*range(1, 10))}
+
+    [line] = read_rows(make_book(sheet))
+
+    assert "D1 4 | E1 5 [hidden] | F1 6" in line
+
+
+def test_a_run_of_numbers_ends_with_its_row():
+    cells = [*make_row(1, 2, 3), *make_row(None, None, None, 4, 5, 6, row=2)]
+
+    assert read_rows(make_cells(*cells)) == [
+        "A1 1 | B1 2 | C1 3",
+        "D2 4 | E2 5 | F2 6",
+    ]
+
+
+def test_numbers_that_are_left_out_do_not_use_the_limit_of_cells():
+    rows = [c for n in range(1, 21) for c in make_row(*range(1, 201), row=n)]
+    book = make_cells(*rows)
+
+    assert len(read_rows(book)) == 20
+    # Without them, the size of the text is still the limit.
+    longer = [c for n in range(1, 901) for c in make_row(*range(1, 11), row=n)]
+    output = render(show_cells(make_cells(*longer), None, None, short_numbers=True))
+    assert 10_000 < len(output) <= 12_000
+    assert "to see the rest" in output
+    # An explicit limit counts every cell.
+    data = show_cells(book, None, None, limit=400, short_numbers=True)
+    assert len(data["cells"]) == 400
+
+
 def test_marks_of_many_cells_are_written_once():
     cells = [Cell(1, 1, "Lima", CellType.TEXT, bold=True)]
     formats = ["0.0", "0.0", "0.0", "0.0", "0%", "0%"]
