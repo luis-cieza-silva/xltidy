@@ -74,7 +74,7 @@ class Screen:
             text += f"review {count} before using them."
             self.show_end(True, text, has_doubts=True)
         else:
-            self.show_end(True, "The checks found no problems.")
+            self.show_end(True, checked.summary)
         self._print()
         if report.failures:
             self._title("What is wrong", style="bold red")

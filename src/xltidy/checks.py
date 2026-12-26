@@ -8,6 +8,7 @@ from functools import cache
 from xltidy.accounting import Accounting, count_numbers
 from xltidy.book import Book, Range, Visibility
 from xltidy.coverage_check import Coverage, check_coverage
+from xltidy.discard_check import check_discarded_data
 from xltidy.fillers import check_fillers
 from xltidy.label_check import check_labels
 from xltidy.lost_labels import check_lost_labels
@@ -55,6 +56,16 @@ class Checked:
             report.add(part)
         return report
 
+    @property
+    def summary(self) -> str:
+        """Say in one sentence what to trust, if no check failed."""
+        if self.report.has_doubts:
+            return DOUBTS
+        if count := self.accounting.discarded_numbers:
+            what = "1 number" if count == 1 else f"{count:,} numbers"
+            return f"The checks passed. The recipe discards {what}: read the reasons."
+        return "The checks found no problems."
+
     def render(self) -> str:
         """Return everything as plain text without decoration."""
         lines = ["The recipe ran and returned:"]
@@ -95,7 +106,9 @@ def run_checks(book: Book, result: Result, *, for_excel: bool = True) -> Checked
     """Run the checks. A result that is only for CSV can have any name."""
     marked = mark_hidden(book, result)
     coverage, totals = check_coverage(book, result), check_totals(book, result)
-    suspicious = coverage.suspicious | totals.missing
+    discarded = check_discarded_data(book, result, totals.added_up)
+    coverage.report.add(discarded.report)
+    suspicious = coverage.suspicious | totals.missing | discarded.suspicious
     names = check_names(marked, for_excel=for_excel)
     names.add(check_labels(book, result))
     names.add(check_lost_labels(book, result))

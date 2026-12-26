@@ -253,7 +253,9 @@ def test_the_rest_of_the_warnings_are_not_something_to_review():
         [[1], [2]], (1, "Data!A1"), discarded=[Discard("Data", "A2", "a note")]
     )
 
-    assert text.startswith("\n✓ The checks found no problems.")
+    assert text.startswith(
+        "\n✓ The checks passed. The recipe discards 1 number: read the reasons."
+    )
     assert "Please review" not in text
     assert "Good to know\n  · The recipe declares no totals." in text
     assert '1  discarded as "a note"  Data!A2' in text

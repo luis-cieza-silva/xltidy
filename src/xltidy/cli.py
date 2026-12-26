@@ -213,8 +213,7 @@ def check(
     if not checked.report.passed:
         _end(False, "Failed. Do not use these tables.", for_ai)
         raise typer.Exit(code=1)
-    result = DOUBTS if checked.report.has_doubts else "The checks found no problems."
-    message = f"{result} Nothing was saved: use xltidy convert to save it."
+    message = f"{checked.summary} Nothing was saved: use xltidy convert to save it."
     _end(True, message, for_ai, has_doubts=checked.report.has_doubts)
 
 
