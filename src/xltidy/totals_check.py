@@ -4,6 +4,7 @@ The totals of the file are an independent way to find figures that are missing o
 the wrong place. The figures are never corrected: the file itself can be wrong.
 """
 
+from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from decimal import Context, Decimal
@@ -15,6 +16,7 @@ from xltidy._numbers import read_number
 from xltidy._sums import find_sums
 from xltidy.book import Book, Cell, CellType, Range, Sheet
 from xltidy.coverage_check import group_by_sheet
+from xltidy.fillers import filler_origins
 from xltidy.report import Report, quote
 from xltidy.result import Result, Total
 
@@ -38,6 +40,11 @@ _MISSING = (
     "data, add them to a table."
 )
 _NOT_VERIFIED = "The total cannot be verified, because some parts have no number."
+_NO_FIGURE = (
+    "These totals cannot be verified, because the file has a number that may stand for "
+    "missing data in their place."
+)
+_FILLER = ", which may stand for missing data"
 _LARGE_TOLERANCE = "The difference is accepted, but rounding cannot explain it."
 
 # Excel keeps 15 digits, and the last ones are lost when a file calculates its figures.
@@ -69,8 +76,9 @@ class Totals:
 def check_totals(book: Book, result: Result) -> Totals:
     report = Report()
     sheets = {sheet.name: sheet for sheet in book.sheets}
-    verified = [t for t in result.totals if _check_total(t, sheets, report)]
-    added_up, missing = _find_missing(result, verified, sheets, report)
+    fillers = group_by_sheet(filler_origins(book))
+    verified = [t for t in result.totals if _check_total(t, sheets, fillers, report)]
+    added_up, missing = _find_missing(result, verified, sheets, fillers, report)
     totals = Totals(report, added_up, missing)
     if not result.totals:
         report.checks[CHECK_NAME] = "Not checked: the recipe declares no totals"
@@ -85,7 +93,11 @@ def check_totals(book: Book, result: Result) -> Totals:
 
 
 def _find_missing(
-    result: Result, verified: list[Total], sheets: dict[str, Sheet], report: Report
+    result: Result,
+    verified: list[Total],
+    sheets: dict[str, Sheet],
+    fillers: dict[str, set[Position]],
+    report: Report,
 ) -> tuple[set[Place], set[Place]]:
     """Warn about the numbers that a total includes and that no table has.
 
@@ -111,6 +123,8 @@ def _find_missing(
     for name, sheet in sheets.items():
         totals = declared.get(name, set())
         others = sheet.cells.keys() - used.get(name, set()) - totals
+        # Ten missing figures add up to a number that says nothing.
+        others -= fillers.get(name, set())
         for position, parts in find_sums(sheet, others, totals).items():
             places = sums[name, position] = [(name, part) for part in parts]
             known.add((name, position))
@@ -128,7 +142,7 @@ def _find_missing(
             (sheet_name, (cell.row, cell.column))
             for part in total.parts
             for sheet_name, block in [_split(part)]
-            for cell in _find_parts({sheet_name: [block]}, sheets).cells
+            for cell in _find_parts({sheet_name: [block]}, sheets, fillers).cells
         ]
 
     # The other sums have nothing to do with the tables.
@@ -140,17 +154,30 @@ def _find_missing(
     for total in verified:
         name, place = _split(total.total)
         added_up.add((name, (place.first_row, place.first_column)))
+    reached = _find_reached(parts_of, in_tables)
+    total_lines = _find_total_lines(parts_of)
     missing_places: set[Place] = set()
     lines: dict[tuple[str, str, int], _Missing] = {}
     for place, parts in sorted(parts_of.items()):
         missing = {}
         for part in parts:
-            if part not in in_tables and part not in known:
+            is_filler = part[1] in fillers.get(part[0], ())
+            if part not in in_tables and part not in known and not is_filler:
                 number = _get_number(sheets, part)
                 if number:
                     missing[part] = number
-        # Without any part in a table, it can be the total of something else.
-        if not missing or not any(part in in_tables for part in parts):
+        if not any(part in in_tables for part in parts):
+            # Without any part that leads to a table, it can be the total of something
+            # else. A part next to other subtotals is one too, although it does not add
+            # up, such as the one of a region with a city that has no figure.
+            if not any(part in reached for part in parts):
+                continue
+            missing = {
+                part: number
+                for part, number in missing.items()
+                if total_lines.isdisjoint(_get_lines(part))
+            }
+        if not missing:
             continue
         missing_places |= missing.keys()
         for part in missing:
@@ -173,6 +200,47 @@ def _find_missing(
     if not result.totals:
         _warn_undeclared(found, parts_of, report)
     return added_up, missing_places
+
+
+def _find_reached(
+    parts_of: dict[Place, list[Place]], in_tables: set[Place]
+) -> set[Place]:
+    """Return the cells of the tables, and the totals that add up any of them.
+
+    A total can have subtotals as its parts, which are in no table.
+    """
+    totals_of = defaultdict(list)
+    for total, parts in parts_of.items():
+        for part in parts:
+            totals_of[part].append(total)
+    reached = set(in_tables)
+    pending = [part for part in totals_of if part in in_tables]
+    while pending:
+        for total in totals_of.get(pending.pop(), ()):
+            if total not in reached:
+                reached.add(total)
+                pending.append(total)
+    return reached
+
+
+def _find_total_lines(
+    parts_of: dict[Place, list[Place]],
+) -> set[tuple[str, str, int]]:
+    """Return the rows with totals of columns, and the columns with totals of rows."""
+    lines = set()
+    for total, parts in parts_of.items():
+        row, column = _get_lines(total)
+        lines_of_parts = [_get_lines(part) for part in parts]
+        if all(line[1] == column for line in lines_of_parts):
+            lines.add(row)
+        elif all(line[0] == row for line in lines_of_parts):
+            lines.add(column)
+    return lines
+
+
+def _get_lines(place: Place) -> tuple[tuple[str, str, int], tuple[str, str, int]]:
+    name, (row, column) = place
+    return (name, "row", row), (name, "column", column)
 
 
 def _warn_undeclared(
@@ -268,12 +336,19 @@ def _name_cell(position: Position) -> str:
 @dataclass(slots=True)
 class _Parts:
     cells: list[Cell]
+    # Those that have a number that may stand for missing data.
+    fillers: set[Cell]
     # How many positions have nothing.
     empty: int
     hidden: int
 
 
-def _check_total(total: Total, sheets: dict[str, Sheet], report: Report) -> bool:
+def _check_total(
+    total: Total,
+    sheets: dict[str, Sheet],
+    fillers: dict[str, set[Position]],
+    report: Report,
+) -> bool:
     """Return whether the total was verified."""
     name, _, coordinate = total.total.rpartition("!")
     places = [part.rpartition("!") for part in total.parts]
@@ -297,13 +372,18 @@ def _check_total(total: Total, sheets: dict[str, Sheet], report: Report) -> bool
         report.fail(_OWN_PART, quote(total.total))
         return False
 
-    parts = _find_parts(ranges, sheets)
-    return _compare(total, cell, parts, report)
+    parts = _find_parts(ranges, sheets, fillers)
+    is_filler = position in fillers.get(name, ())
+    return _compare(total, cell, parts, report, is_filler=is_filler)
 
 
-def _find_parts(ranges: dict[str, list[Range]], sheets: dict[str, Sheet]) -> _Parts:
+def _find_parts(
+    ranges: dict[str, list[Range]],
+    sheets: dict[str, Sheet],
+    fillers: dict[str, set[Position]],
+) -> _Parts:
     """Find the cells of the parts. A cell in two ranges counts once."""
-    parts = _Parts([], empty=0, hidden=0)
+    parts = _Parts([], set(), empty=0, hidden=0)
     for name, blocks in ranges.items():
         sheet = sheets[name]
         found: set[Position] = set()
@@ -322,27 +402,27 @@ def _find_parts(ranges: dict[str, list[Range]], sheets: dict[str, Sheet]) -> _Pa
                     position = (row, column)
                     (found if position in sheet.cells else empty).add(position)
         parts.cells += [sheet.cells[position] for position in sorted(found)]
+        missing = found & fillers.get(name, set())
+        parts.fillers |= {sheet.cells[position] for position in missing}
         parts.empty += len(empty)
         parts.hidden += sum(sheet.is_hidden(sheet.cells[p]) for p in found)
     return parts
 
 
-def _compare(total: Total, cell: Cell, parts: _Parts, report: Report) -> bool:
-    numbers, others, empty = [], [], parts.empty
-    for part in parts.cells:
-        if readings := _read(part):
-            numbers.append(readings)
-        elif is_blank(part.value) and part.type is not CellType.NOT_CALCULATED:
-            empty += 1
-        else:
-            others.append(part)
+def _compare(
+    total: Total, cell: Cell, parts: _Parts, report: Report, *, is_filler: bool
+) -> bool:
+    best, count, others, empty = _add_parts(cell, parts, set())
+    # A number such as -99 can be a figure. It is one if the total adds up with it.
+    if (is_filler or parts.fillers) and not best.is_within(total):
+        if is_filler:
+            report.warn(_NO_FIGURE, f"{quote(total.total)} has {_describe(cell)}")
+            return False
+        best, count, others, empty = _add_parts(cell, parts, parts.fillers)
 
-    # A text such as "1.234" has two readings, and all the cells must use the same.
-    sums = [_add_up(_read(cell), numbers, mark) for mark in (".", ",")]
-    best = min(sums, key=lambda result: abs(result.difference))
     whole, reached, missing = _shorten(best.total, best.sum, best.difference)
     detail = (
-        f"{quote(total.total)} has {whole}, and its {len(numbers):,} "
+        f"{quote(total.total)} has {whole}, and its {count:,} "
         f"parts add up to {reached}. The difference is {missing}"
     )
     # Compared with the figures, so 900 of 1,000 goes before 1,000 of 1,000,000.
@@ -354,7 +434,7 @@ def _compare(total: Total, cell: Cell, parts: _Parts, report: Report) -> bool:
         detail += f". {parts.hidden:,} of its parts are hidden"
 
     difference = abs(best.difference)
-    if numbers and difference <= Decimal(repr(total.tolerance)) + best.float_error:
+    if count and best.is_within(total):
         if difference > best.rounding + best.float_error:
             report.warn(
                 _LARGE_TOLERANCE,
@@ -366,7 +446,11 @@ def _compare(total: Total, cell: Cell, parts: _Parts, report: Report) -> bool:
 
     if others or empty:
         shown = others[:_MAX_EXAMPLES]
-        missing = [f"{part.coordinate} has {_describe(part)}" for part in shown]
+        missing = [
+            f"{part.coordinate} has {_describe(part)}"
+            + (_FILLER if part in parts.fillers else "")
+            for part in shown
+        ]
         if len(others) > _MAX_EXAMPLES:
             missing.append(f"{len(others) - _MAX_EXAMPLES:,} more")
         if empty:
@@ -391,6 +475,33 @@ class _Sum:
     @property
     def difference(self) -> Decimal:
         return self.total - self.sum
+
+    def is_within(self, total: Total) -> bool:
+        """Tell whether the tolerance of the total accepts the difference."""
+        accepted = Decimal(repr(total.tolerance)) + self.float_error
+        return abs(self.difference) <= accepted
+
+
+def _add_parts(
+    cell: Cell, parts: _Parts, without: set[Cell]
+) -> tuple[_Sum, int, list[Cell], int]:
+    """Return the sum, how many parts have a number, the others and the empty ones."""
+    numbers, others, empty = [], [], parts.empty
+    for part in parts.cells:
+        readings = _read(part)
+        if part in without:
+            others.append(part)
+        elif readings:
+            numbers.append(readings)
+        elif is_blank(part.value) and part.type is not CellType.NOT_CALCULATED:
+            empty += 1
+        else:
+            others.append(part)
+
+    # A text such as "1.234" has two readings, and all the cells must use the same.
+    sums = [_add_up(_read(cell), numbers, mark) for mark in (".", ",")]
+    best = min(sums, key=lambda result: abs(result.difference))
+    return best, len(numbers), others, empty
 
 
 def _add_up(
