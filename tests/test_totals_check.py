@@ -10,6 +10,7 @@ from xltidy.detect import FileType
 from xltidy.recipe import Result, Table, Total, Value
 from xltidy.totals_check import (
     _MISSING,
+    _NO_FIGURE,
     _NONE,
     _UNDECLARED,
     CHECK_NAME,
@@ -367,3 +368,203 @@ def test_many_numbers_without_totals_are_fast():
     check_sales("A", rows=rows, cities=(1,))
 
     assert perf_counter() - start < 5
+
+
+FILLER = -999999.999
+
+
+def test_a_total_that_is_missing_is_not_compared():
+    # From a real file: every figure is missing, also the ones of the totals.
+    sheet = make_sheet([[FILLER, FILLER], [FILLER, FILLER], [FILLER, FILLER]])
+
+    report = check(
+        sheet, Total("Data!A3", "Data!A1:A2"), Total("Data!B3", "Data!B1:B2")
+    )
+
+    assert report.passed and not report.has_doubts
+    assert report.warnings[_NO_FIGURE].count == 2
+    assert report.warnings[_NO_FIGURE].examples[0] == "'Data!A3' has -999999.999"
+    assert report.checks == {CHECK_NAME: "Not checked: 0 of 2 totals"}
+
+
+def test_a_total_with_some_missing_parts_cannot_be_verified():
+    report = check_column(10, FILLER, 5, FILLER, 20)
+
+    assert report.passed
+    assert (
+        "'Data!A5' has 20, and its 2 parts add up to 15. The difference is 5, 25.0% "
+        "of the figure. Without a number: A2 has -999999.999, which may stand for "
+        "missing data, A4 has -999999.999, which may stand for missing data"
+    ) in report.render()
+
+
+def test_missing_parts_do_not_matter_if_the_rest_adds_up():
+    report = check_column(10, FILLER, 5, FILLER, 15)
+
+    assert report.passed and not report.warnings
+
+
+def test_a_negative_figure_of_nines_can_be_a_figure():
+    # It repeats, so it may stand for missing data, but the total says that it does not.
+    assert not check_column(-99, 200, -99, 2).warnings
+    assert not check(
+        make_sheet([[-99, 1, -100], [-99, 0, 0]]), Total("Data!A1", "Data!B1:C1")
+    ).warnings
+
+
+def test_a_wrong_total_still_fails_in_a_file_with_missing_figures():
+    sheet = make_sheet([[FILLER, 10], [FILLER, 5], [FILLER, 16]])
+
+    report = check(
+        sheet, Total("Data!A3", "Data!A1:A2"), Total("Data!B3", "Data!B1:B2")
+    )
+
+    assert not report.passed
+    assert "'Data!B3' has 16, and its 2 parts add up to 15" in report.render()
+
+
+def test_a_number_of_nines_that_does_not_repeat_is_a_figure():
+    assert not check_column(10, 5, FILLER).passed
+
+
+def test_a_discarded_missing_figure_is_not_a_lost_one():
+    # The total of Lima adds up without February, which nobody has.
+    rows = [["City", "Jan", "Feb", "Mar", "Total"], ["Lima", 11, FILLER, 31, 42]]
+    rows.append(["Ica", 2, FILLER, 6, 8])
+    totals = [Total(f"Data!E{row}", f"Data!B{row}:D{row}") for row in (2, 3)]
+
+    assert not check_sales("BD", *totals, rows=rows, cities=(2, 3)).warnings
+
+
+def test_the_sum_of_missing_figures_is_not_a_total_of_the_file():
+    rows = [["City", "Jan", "Feb"], *([name, FILLER, FILLER] for name in "abc")]
+    rows.append(["Total", 3 * FILLER, 3 * FILLER])
+
+    report = check_sales("BC", rows=rows, cities=(2, 3, 4))
+
+    assert list(report.warnings) == [_NONE]
+
+
+# The total of the country has a subtotal and two rows that are data.
+GDP = [
+    ["Region", 2023, 2024],
+    ["Lima", 40, 50],
+    ["Ica", 5, 6],
+    ["Value added", 45, 56],
+    ["Taxes", 4, 3],
+    ["Duties", 1, 2],
+    ["GDP", 50, 61],
+]
+GDP_TOTALS = [
+    Total(f"Data!{column}{total}", [f"Data!{column}{part}" for part in parts])
+    for column in "BC"
+    for total, parts in ((4, (2, 3)), (7, (4, 5, 6)))
+]
+
+
+@pytest.mark.parametrize("totals", [GDP_TOTALS, []])
+def test_a_total_shows_the_missing_rows_next_to_a_subtotal(totals):
+    report = check_sales("BC", *totals, rows=GDP, cities=(2, 3))
+
+    assert report.has_doubts
+    assert report.warnings[_MISSING].examples == [
+        "'Data', row 5 ('Taxes'), from B5: 2 numbers. The total 'Data!B7' ('GDP') has "
+        "50, and its other parts add up to 45. The difference is 5",
+        "'Data', row 6 ('Duties'), from B6: 2 numbers. The total 'Data!B7' ('GDP') has "
+        "50, and its other parts add up to 45. The difference is 5",
+    ]
+
+
+def test_a_total_of_cells_in_several_places_says_nothing_of_its_column():
+    rows = [*GDP, ["Both years", 111, None]]
+    totals = [*GDP_TOTALS, Total("Data!B8", ["Data!B7", "Data!C7"])]
+
+    report = check_sales("BC", *totals, rows=rows, cities=(2, 3))
+
+    assert "row 5 ('Taxes'), from B5: 2 numbers." in report.render()
+
+
+def test_nothing_is_missing_if_the_rows_next_to_a_subtotal_are_in_the_table():
+    report = check_sales("BC", *GDP_TOTALS, rows=GDP, cities=(2, 3, 5, 6))
+
+    assert not report.warnings
+
+
+def test_a_subtotal_of_something_else_says_nothing():
+    # The table has the cities, and not the balance next to them.
+    aside = [[*row, None, *(row[1:] if i else row)] for i, row in enumerate(GDP)]
+    totals = [
+        Total(f"Data!{column}{total}", [f"Data!{column}{part}" for part in parts])
+        for column in "EF"
+        for total, parts in ((4, (2, 3)), (7, (4, 5, 6)))
+    ]
+
+    report = check_sales("BC", *totals, rows=aside, cities=(2, 3, 5, 6))
+
+    assert _MISSING not in report.warnings
+
+
+def test_a_subtotal_that_does_not_add_up_is_not_data():
+    # From a real file: a city has no figure in one month, and its zone has the total.
+    rows = [list(row) for row in SALES]
+    rows[6][2] = "n.d."
+    totals = [
+        Total(f"Data!{column}{total}", [f"Data!{column}{part}" for part in parts])
+        for column in "BCD"
+        for total, parts in ((2, (3, 4)), (5, (6, 7)), (8, (2, 5)))
+        if (column, total) != ("C", 5)
+    ]
+
+    assert not check_sales("BCD", *totals, rows=rows).warnings
+
+
+def test_a_subtotal_that_does_not_add_up_in_a_row_is_not_data():
+    # The same, with the zones as columns: Lima, Ica, Coast, Cusco, Puno, Andes, Total.
+    rows = [[1, 2, 3, 4, 5, 9, 12], [6, 7, 13, 8, "n.d.", 17, 30]]
+    totals = [
+        Total(f"Data!{total}{row}", [f"Data!{part}{row}" for part in parts])
+        for row in (1, 2)
+        for total, parts in (("C", "AB"), ("F", "DE"), ("G", "CF"))
+        if (total, row) != ("F", 2)
+    ]
+
+    assert not check_sales("ABDE", *totals, rows=rows, cities=(1, 2)).warnings
+
+
+def test_a_part_next_to_subtotals_still_warns_if_others_are_in_the_table():
+    # The country has two zones and Tacna, which is in the table.
+    rows = [["Lima", 1, 2], ["Coast", 1, 2], ["Puno", 3, "n.d."], ["Andes", 3, 40]]
+    rows += [["Tacna", 5, 6], ["Total", 9, 48]]
+    totals = [Total("Data!C6", ["Data!C2", "Data!C4:C5"])]
+    totals += [Total("Data!B6", ["Data!B2", "Data!B4:B5"]), Total("Data!B4", "Data!B3")]
+    totals += [Total("Data!B2", "Data!B1"), Total("Data!C2", "Data!C1")]
+
+    report = check_sales("BC", *totals, rows=rows, cities=(1, 3, 5))
+
+    assert "row 4 ('Andes'), from C4: 1 number." in report.render()
+
+
+def test_a_published_total_higher_than_its_detail_is_not_data():
+    # From another one: the last row has more than the cities of the list.
+    rows = [["City", "Soles", "Dollars", "Total"], ["Lima", 5, 1, 6], ["Ica", 3, 2, 5]]
+    rows.append(["Total", 90, 3, 93])
+    totals = [Total(f"Data!D{row}", f"Data!B{row}:C{row}") for row in (2, 3, 4)]
+    totals.append(Total("Data!C4", "Data!C2:C3"))
+
+    assert not check_sales("BC", *totals, rows=rows, cities=(2, 3)).warnings
+
+
+def test_a_long_chain_of_running_totals():
+    # Each one adds a row to the one before, and only the first row is in the table.
+    count = 3_000
+    rows = [[1, 1]] + [[1, row] for row in range(2, count + 1)]
+    totals = [
+        Total(f"Data!B{row}", [f"Data!B{row - 1}", f"Data!A{row}"])
+        for row in range(2, count + 1)
+    ]
+    table = Table("t", [{"n": Value("Data!B1", "Data!B1")}])
+    book = Book("report.xlsx", FileType.XLSX, [make_sheet(rows)])
+
+    report = check_totals(book, Result([table], [], totals)).report
+
+    assert "column A, from A2: 2,999 numbers" in report.render()
