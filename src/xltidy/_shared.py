@@ -267,13 +267,13 @@ def add_layout(
         ),
         *cell_warnings(
             sheet,
-            _find_covered(sheet),
+            [sheet.cells[p].coordinate for p in find_covered(sheet)],
             "This content is covered by a merged range, so Excel does not show it.",
         ),
     ]
 
 
-def _find_covered(sheet: Sheet) -> list[str]:
+def find_covered(sheet: Sheet) -> list[tuple[int, int]]:
     """Return the cells with content under a merged range, except the first."""
     covered = []
     for block in sheet.merged:
@@ -291,5 +291,5 @@ def _find_covered(sheet: Sheet) -> list[str]:
         for position in positions:
             is_first = position == (block.first_row, block.first_column)
             if position in sheet.cells and not is_first:
-                covered.append(sheet.cells[position].coordinate)
+                covered.append(position)
     return covered

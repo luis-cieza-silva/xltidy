@@ -72,6 +72,15 @@ def find_scale(text: str) -> int | None:
 
 
 @cache
+def find_unit_phrase(text: str) -> str | None:
+    """Return "miles de soles" for "Ventas (En miles de soles)", or None."""
+    if find_unit_scale(text) is None:
+        return None
+    starts = [m.start() for scale in _SCALES.values() for m in scale.finditer(text)]
+    return re.split(r"[)\].;:–—]", text[min(starts) :])[0].strip() if starts else None
+
+
+@cache
 def is_title_with_unit(text: str, unit: str) -> bool:
     """Tell whether a text such as "Sales (Thousands of US$)" has more than its unit.
 

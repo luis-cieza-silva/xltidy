@@ -19,6 +19,7 @@ from xltidy._shared import HIDDEN_WARNING
 from xltidy.accounting import Accounting
 from xltidy.book import CellType, CellValue
 from xltidy.checks import Checked
+from xltidy.compare_view import Line
 from xltidy.coverage_check import NUMBERS_WARNING
 from xltidy.fillers import is_all_nines
 from xltidy.hidden import HiddenBlock
@@ -51,6 +52,15 @@ class Screen:
     def __init__(self, console: Console | None = None):
         self._console = console or Console(highlight=False)
         self._shortened_numbers = False
+
+    # compare
+
+    def show_lines(self, lines: Sequence[Line]) -> None:
+        self._print()
+        for line in lines:
+            text = self._text(line.text, line.style)
+            self._console.print(Padding(text, (0, 0, 0, 2 * line.level)))
+        self._print()
 
     # check and convert
 

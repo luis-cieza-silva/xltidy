@@ -3,6 +3,7 @@
 Turns hard-to-read Excel files into tidy tables, and checks every figure against the file.
 
 - `inspect` shows what an Excel file contains and warns about what could lead to wrong data.
+- `compare` says which files of a recurring report changed their form, and what changed.
 - `check` compares the tables with the file and says what is missing or does not match.
 - `convert` saves the tables as CSV or Excel files.
 
@@ -42,6 +43,45 @@ xltidy inspect report.xlsx --differences --sheet "Table 2"
 It shows the titles, units, labels, periods, formats and hidden or merged cells that are not the same. Of the figures, it only says in which ranges they change. What it does not mention is the same in both sheets, and if something does not fit, it says it and how to see it. Two sheets have the same layout if up to about a quarter of the content changes, without counting the figures, and each cell is compared with the one in the same place: if a sheet has one more row in the middle, everything below counts as a change.
 
 xltidy reads `.xlsx` and `.xls` files. If a file is an `.xlsm`, `.xlsb` or `.ods`, or has a password, the error says so and how to get a copy that it can read. It looks at the content, so a wrong extension does not matter.
+
+## Compare many files
+
+A report that comes out every month or every year sometimes changes: a new column moves the others, a name is not the same, or the unit is another one. A script or a formula that worked then fails, or takes other figures without an error.
+
+```
+xltidy compare reports/
+xltidy compare 2023.xlsx 2024.xlsx
+```
+
+Give it versions of the same report, as you download them, before cleaning them. It does not need a recipe, and it does not compare a file with its clean table.
+
+It puts the files in order, compares each one with the one before, and says which are read in the same way:
+
+```
+3 files compared: 2 different forms
+In the order of their dates, each one with the file before.
+
+  Form 1: sales_2022.xlsx, sales_2023.xlsx
+  Form 2: sales_2024.xlsx
+
+What changed in sales_2024.xlsx (before: sales_2023.xlsx)
+  Sheet "Sales"
+    New: 2 columns
+      D:E  "Central": Units, Amount
+    Moved: 4 columns
+      D:G is now F:I, 2 columns to the right: from "South › Units" to "East › Amount"
+    Careful if you read by letter: 4 letters now have other data
+      D:E was "South", and now it is "Central"
+      F:G was "East", and now it is "South"
+```
+
+- **Changes:** columns that are new, gone, moved or have another name, the unit, the sheets, the type of file, and the row where the header or the data starts.
+- **Not changes:** other figures, dates, notes and rows. A table with the last five years, each time others, has the same form.
+- **Not compared:** a file that cannot be read appears with the reason. If a sheet has no header, or another table below with its own header, it says so.
+
+Columns are found by their names, with all the lines of the header, and not by their letters. The order comes from the dates in the names or the titles of the files; if one has none, it is the order of the names.
+
+The exit code is 0 if all the files have the same form, 1 if something changed, and 2 if a file could not be compared. Use `--json` to get every column in a program.
 
 ## Output for people and for AI agents
 
@@ -246,6 +286,7 @@ xltidy never changes or cuts a value to make it fit. If Excel cannot hold a tabl
 Convierte archivos Excel difíciles de leer en tablas tidy y compara cada cifra con el archivo.
 
 - `inspect` muestra qué contiene un Excel y avisa sobre lo que podría llevar a datos incorrectos.
+- `compare` dice qué archivos de un reporte periódico cambiaron de forma y qué cambió.
 - `check` compara las tablas con el archivo y dice qué falta o qué no coincide.
 - `convert` guarda las tablas en archivos CSV o Excel.
 
@@ -269,6 +310,23 @@ xltidy lee archivos `.xlsx` y `.xls`. Si el archivo es `.xlsm`, `.xlsb` u `.ods`
 Todos los comandos muestran por defecto una vista para personas, que acorta textos y redondea números largos. Un agente de IA debe agregar `--ai`, que muestra los valores exactos en texto simple, con el formato de cada celda. Si una fila tiene muchos números seguidos, `inspect` muestra solo el primero y el último y dice cuántos hay, porque la receta los copia y `check` compara cada uno con el archivo. Con `--all-numbers` se ven todos. `inspect` también tiene `--json`, para programas.
 
 Si una hoja tiene un área de impresión, `inspect` toma esas filas de sus columnas y dice cuánto contenido queda fuera: cálculos auxiliares, notas o datos, como los años más recientes, si nadie actualizó el área. Si hay contenido justo al lado, `inspect` avisa en qué columnas puede continuar la tabla. Para verlas usa `--range`, porque solo se muestran las primeras celdas de cada fila. El área es solo una pista: la receta igual debe usar o descartar todo. Las recetas pueden leerla con `sheet.print_areas`.
+
+### Comparar muchos archivos
+
+```
+xltidy compare reportes/
+xltidy compare 2023.xlsx 2024.xlsx
+```
+
+Dale versiones del mismo reporte, tal como las descargas, antes de limpiarlas. No necesita una receta, y no compara un archivo con su tabla limpia.
+
+Un reporte que sale cada mes o cada año a veces cambia: una columna nueva mueve a las demás, un nombre ya no es el mismo o la unidad es otra. `compare` ordena los archivos, compara cada uno con el anterior y dice cuáles se leen de la misma manera, cuáles no y qué cambió, con la letra de cada columna antes y ahora. También avisa qué letras tienen ahora otro dato, porque quien lee por letra tomaría otras cifras sin ver ningún error.
+
+- **Son cambios:** columnas nuevas, quitadas, movidas o con otro nombre, la unidad, las hojas, el tipo de archivo y la fila donde empiezan el encabezado o los datos.
+- **No son cambios:** otras cifras, fechas, notas y filas.
+- **Sin comparar:** un archivo que no se puede leer aparece con el motivo. Si una hoja no tiene encabezado, o tiene otra tabla debajo con su propio encabezado, lo dice.
+
+El código de salida es 0 si todos tienen la misma forma, 1 si algo cambió y 2 si algún archivo no se pudo comparar. Con `--json`, un programa recibe el detalle de cada columna.
 
 ### Usarlo con un agente de IA
 
