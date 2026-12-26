@@ -69,7 +69,8 @@ What changed in sales_2024.xlsx (before: sales_2023.xlsx)
     Moved: 4 columns
       D:G is now F:I, 2 columns to the right: from "South › Units" to "East › Amount"
     Careful if you read by letter: 4 letters now have other data
-      D was "South › Units", and now it is "Central › Units"
+      D:E was "South", and now it is "Central"
+      F:G was "East", and now it is "South"
 ```
 
 - **Changes:** columns that are new, gone, moved or have another name, the unit, the sheets, the type of file, and the row where the header or the data starts.

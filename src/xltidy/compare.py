@@ -59,20 +59,11 @@ class File:
         return notes
 
     @property
-    def signature(self) -> tuple:
-        """What must be the same to read two files with the same code.
-
-        The name of the sheets is not here. It is told as a change.
-        """
-        return tuple(
-            (
-                form.header and form.header[0],
-                form.first_data_row,
-                form.scale,
-                tuple((column.index, column.key) for column in form.columns),
-            )
+    def is_partial(self) -> bool:
+        """Tell whether a table was not compared whole."""
+        return any(
+            form.is_table and (form.has_more_tables or not form.has_header)
             for form in self.forms
-            if form.is_table
         )
 
 
@@ -141,13 +132,22 @@ class SheetChange:
         return self.is_other_report or bool(self.new or self.gone or self.moved)
 
     @property
-    def is_change(self) -> bool:
+    def is_other_form(self) -> bool:
+        """Tell whether the code that reads one file has to change for the other."""
         return (
             self.moves_columns
-            or bool(self.renamed or self.restyled)
+            or bool(self.renamed)
+            or self.before.scale != self.after.scale
+            or self.has_other_rows
+        )
+
+    @property
+    def is_change(self) -> bool:
+        return (
+            self.is_other_form
+            or bool(self.restyled)
             or self.has_other_sheet_name
             or self.has_other_unit
-            or self.has_other_rows
         )
 
     def find_misread(self) -> list[tuple[Column, Column]]:
@@ -160,7 +160,9 @@ class SheetChange:
         return [
             (column, now[column.index])
             for column in self.before.columns
-            if same.get(column.index) != column.index and column.index in now
+            if same.get(column.index) != column.index
+            and column.index in now
+            and column.exact_key != now[column.index].exact_key
         ]
 
 
@@ -177,14 +179,28 @@ class FileChange:
         return self.before.type != self.after.type
 
     @property
+    def has_other_order(self) -> bool:
+        """Tell whether the sheets that are in both files are in another order."""
+        places = [self.after.forms.index(sheet.after) for sheet in self.sheets]
+        return places != sorted(places)
+
+    @property
     def moves_columns(self) -> bool:
         return any(sheet.moves_columns for sheet in self.sheets)
 
     @property
+    def is_other_form(self) -> bool:
+        return (
+            self.has_other_order
+            or bool(self.new_sheets or self.gone_sheets)
+            or any(sheet.is_other_form for sheet in self.sheets)
+        )
+
+    @property
     def is_change(self) -> bool:
         return (
-            self.has_other_type
-            or bool(self.new_sheets or self.gone_sheets)
+            self.is_other_form
+            or self.has_other_type
             or any(sheet.is_change for sheet in self.sheets)
         )
 
@@ -237,14 +253,39 @@ def compare_files(paths: Sequence[Path]) -> Comparison:
     is_by_date = all(order.values())
     files.sort(key=lambda f: (order[f.name] if is_by_date else (), _split(f.name)))
 
-    groups: dict[tuple, list[File]] = {}
-    for file in files:
-        groups.setdefault(file.signature, []).append(file)
     changes = [
         compare_two(before, after)
         for before, after in zip(files, files[1:], strict=False)
     ]
-    return Comparison(files, list(groups.values()), changes, problems, is_by_date)
+    return Comparison(files, _group(files, changes), changes, problems, is_by_date)
+
+
+def _group(files: list[File], changes: list[FileChange]) -> list[list[File]]:
+    """Put together the files with the same form, also if others are between them.
+
+    It uses the same rule as the changes, so they never say the opposite.
+    """
+    if not files:
+        return []
+    current = [files[0]]
+    groups = [current]
+    for change in changes:
+        if change.is_other_form:
+            others = [group for group in groups if group is not current]
+            current = next((g for g in others if _is_same(g[-1], change.after)), [])
+            if not current:
+                groups.append(current)
+        current.append(change.after)
+    return groups
+
+
+def _is_same(before: File, after: File) -> bool:
+    # Without the same names in the same places, there is no need to compare more.
+    places = [
+        [[(column.index, column.key) for column in form.columns] for form in file.forms]
+        for file in (before, after)
+    ]
+    return places[0] == places[1] and not compare_two(before, after).is_other_form
 
 
 def _read(path: Path, name: str) -> File:
@@ -339,10 +380,12 @@ def compare_forms(before: Form, after: Form) -> SheetChange:
     for column in list(gone):
         same = [c for c in new if c.exact_key == column.exact_key and c.names]
         same = same or [c for c in new if c.key == column.key and c.names]
-        if len(same) == 1:
-            pairs.append(Pair(column, same[0]))
+        if same:
+            # The same name can be in several columns: the one in its place is it.
+            found = next((c for c in same if c.index == column.index), same[0])
+            pairs.append(Pair(column, found))
             gone.remove(column)
-            new.remove(same[0])
+            new.remove(found)
     change.pairs = sorted(pairs, key=lambda pair: pair.after.index)
     change.new, change.gone = new, gone
     for pair in change.pairs:

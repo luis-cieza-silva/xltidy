@@ -21,6 +21,10 @@ class Line:
     style: str = ""
 
 
+# Lines of letters that have other data. All of them are in the JSON.
+_MAX_MISREAD = 12
+
+
 def render(comparison: Comparison) -> str:
     """Return the text for an AI agent, or for a file."""
     return "\n".join("  " * line.level + line.text for line in tell(comparison))
@@ -60,7 +64,10 @@ def _tell_summary(comparison: Comparison) -> list[Line]:
             Line(f"{count} compared: {forms} different forms", style="bold yellow")
         ]
     elif comparison.has_changes:
-        text = f"{count} compared: the columns are the same, and other things changed"
+        text = f"{count} compared: the same form, with small changes"
+        lines = [Line(text, style="bold yellow")]
+    elif any(file.is_partial for file in comparison.files):
+        text = f"{count} compared: the same form, in what could be compared"
         lines = [Line(text, style="bold yellow")]
     else:
         lines = [Line(f"{count} compared: all have the same form", style="bold green")]
@@ -85,6 +92,9 @@ def _tell_file(change: FileChange) -> list[Line]:
         lines.append(Line(f'New sheet: "{form.sheet}"', 1))
     for form in change.gone_sheets:
         lines.append(Line(f'This sheet is gone: "{form.sheet}"', 1))
+    if change.has_other_order:
+        names = ", ".join(f'"{form.sheet}"' for form in change.after.forms)
+        lines.append(Line(f"The sheets are in another order: {names}", 1))
     for sheet in change.sheets:
         if sheet.is_change:
             lines.append(Line(f'Sheet "{sheet.after.sheet}"', 1, "bold"))
@@ -129,7 +139,7 @@ def _tell_sheet(sheet: SheetChange) -> list[Line]:
         lines += _tell_misread(misread)
     if sheet.renamed:
         text = f"Other name: {_count(len(sheet.renamed), 'column')}"
-        lines.append(Line(text, 2, "yellow"))
+        lines.append(Line(f"{text}. Check that the data is the same", 2, "yellow"))
         lines += [Line(text, 3) for text in _list_names(sheet.renamed)]
     if sheet.restyled:
         count = _count(len(sheet.restyled), "column")
@@ -158,12 +168,27 @@ def _tell_rows(before: Form, after: Form) -> list[Line]:
 
 
 def _tell_misread(misread: list[tuple[Column, Column]]) -> list[Line]:
-    """Give the first letter of each block, which is enough to see the error."""
+    """Say what each letter had and has, with a line for those that go together."""
     count = _count(len(misread), "letter")
     has = "has" if len(misread) == 1 else "have"
     lines = [Line(f"Careful if you read by letter: {count} now {has} other data", 2)]
-    was, now = misread[0]
-    lines.append(Line(f'{was.letter} was "{was.name}", and now it is "{now.name}"', 3))
+    runs = _split(misread, lambda m: m[0].index, lambda m: _find_new_group(Pair(*m)))
+    shown = 0
+    for run in runs:
+        groups = _find_new_group(Pair(*run[0]))
+        for block in [run] if groups else [[item] for item in run]:
+            if len(lines) > _MAX_MISREAD:
+                break
+            shown += len(block)
+            letters = _join_letters(block[0][0], block[-1][0])
+            was, now = block[0][0].name, block[0][1].name
+            if len(block) > 1 and groups:
+                was, now = (" › ".join(group) for group in groups)
+            lines.append(Line(f'{letters} was "{was}", and now it is "{now}"', 3))
+    if left := len(misread) - shown:
+        lines.append(
+            Line(f"And {_count(left, 'letter')} more: see them with --json", 3)
+        )
     return lines
 
 

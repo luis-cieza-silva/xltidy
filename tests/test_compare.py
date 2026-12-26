@@ -118,7 +118,7 @@ def test_a_new_group_moves_the_next_ones(tmp_path):
     assert not sheet.renamed and not sheet.gone
     assert 'D:E  "Central": Local, Foreign' in text
     assert "D:G is now F:I, 2 columns to the right" in text
-    assert 'D was "South › Local", and now it is "Central › Local"' in text
+    assert 'D:E was "South", and now it is "Central"' in text
 
 
 def test_a_group_that_is_gone(tmp_path):
@@ -181,11 +181,13 @@ def test_two_columns_in_the_place_of_each_other(tmp_path):
 def test_the_years_say_which_column_is_new(tmp_path, after, new, moved):
     before = make_table(["City", 2021, 2022, 2023])
 
-    _, change = compare_tables(tmp_path, before, make_table(after))
+    comparison, change = compare_tables(tmp_path, before, make_table(after))
     [sheet] = change.sheets
 
     assert list_letters(sheet.new) == new
     assert len(sheet.moved) == moved
+    # The groups and the changes say the same.
+    assert (len(comparison.groups) == 2) == sheet.moves_columns
 
 
 def test_only_the_capital_letters_change(tmp_path):
@@ -228,6 +230,64 @@ def test_another_scale_is_another_form(tmp_path):
     assert len(comparison.groups) == 2
 
 
+def test_what_each_letter_had_and_has(tmp_path):
+    """The columns without a name say nothing, and the others say what changed."""
+    rows = [
+        [None, None, "January", None, "February", None],
+        [None, None, "Amount", "%", "Amount", "%"],
+        ["Lima", "Port", 11, 25, 31, 47],
+        ["Cusco", "City", 17, 29, 37, 53],
+    ]
+    moved = [[None, *row] for row in rows]
+
+    comparison, change = compare_tables(tmp_path, rows, moved)
+    text = render(comparison)
+
+    assert change.sheets[0].whole_move == 1
+    assert 'D was "January › %", and now it is "January › Amount"' in text
+    assert 'F was "February › %", and now it is "February › Amount"' in text
+    assert 'was "(no header)", and now it is "(no header)"' not in text
+
+
+def test_a_long_list_of_letters_says_how_many_are_left(tmp_path):
+    names = [f"Item {chr(65 + n)}" for n in range(20)]
+
+    comparison, _ = compare_tables(
+        tmp_path, make_table(["City", *names]), make_table(["City", "New", *names])
+    )
+
+    assert "Careful if you read by letter: 20 letters" in render(comparison)
+    assert "And 8 letters more: see them with --json" in render(comparison)
+
+
+def test_a_name_that_repeats_is_not_new_and_gone(tmp_path):
+    before = make_table(["City", "A", "Label", "B", "Label", "C", "Label", "D"])
+    after = make_table(["City", "A", "Label", "C", "Label", "D", "Label"])
+
+    _, change = compare_tables(tmp_path, before, after)
+    [sheet] = change.sheets
+
+    assert [column.name for column in sheet.gone] == ["B"]
+    assert not sheet.new
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        ["Tumbes", "n.d.", "n.d.", "n.d.", "n.d."],
+        ["Tumbes", 5],
+        ["Tumbes", None, None, 7, "n.d."],
+        ["Tumbes", "-", 7, "[1]", "[2]"],
+    ],
+)
+def test_a_first_row_with_missing_figures_is_not_a_header(tmp_path, row):
+    rows = make_table(["City", "Sales", "Costs", "Taxes", "Profit"])
+
+    _, change = compare_tables(tmp_path, rows, [rows[0], row, *rows[1:]])
+
+    assert not change.is_change
+
+
 # Sheets
 
 
@@ -239,11 +299,15 @@ def test_sheets_are_paired_by_their_content(tmp_path):
         save(tmp_path / "2024.xlsx", income, sheet="1", more={"2": make_banks(BANKS)}),
     ]
 
-    [change] = compare_files(files).changes
+    comparison = compare_files(files)
+    [change] = comparison.changes
 
     pairs = [(sheet.before.sheet, sheet.after.sheet) for sheet in change.sheets]
     assert pairs == [("A", "2"), ("B", "1")]
     assert not change.moves_columns
+    # A script that reads the first sheet takes the other one.
+    assert change.is_other_form
+    assert 'The sheets are in another order: "1", "2"' in render(comparison)
 
 
 def test_new_and_gone_sheets(tmp_path):
@@ -289,6 +353,7 @@ def test_a_second_table_below_is_said(tmp_path):
 
     comparison, _ = compare_tables(tmp_path, rows, rows)
 
+    assert "the same form, in what could be compared" in render(comparison)
     assert "It has another header below" in render(comparison)
 
 

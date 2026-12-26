@@ -194,7 +194,8 @@ def _find_first_data_row(cells: _Cells) -> int:
     figures = {row: n for row in cells.rows if (n := cells.count_figures(row))}
     if figures:
         enough = max(1, median(figures.values()) * _ENOUGH_FIGURES)
-        return next(row for row, count in figures.items() if count >= enough)
+        first = next(row for row, count in figures.items() if count >= enough)
+        return _find_incomplete_rows(cells, first)
     # Only texts: the header is the first row that is about as long as the longest.
     longest = max(map(len, cells.rows.values()))
     rows = list(cells.rows)
@@ -204,6 +205,33 @@ def _find_first_data_row(cells: _Cells) -> int:
         if len(cells.rows[row]) >= longest * _ENOUGH_TEXTS
     )
     return rows[header + 1] if header + 1 < len(rows) else rows[header] + 1
+
+
+def _find_incomplete_rows(cells: _Cells, first: int) -> int:
+    """Return the first row with data, also if most of its figures are missing."""
+    left = min(cells.columns)
+    for row in sorted((row for row in cells.rows if row < first), reverse=True):
+        values = cells.rows[row]
+        if list(values) == [left]:
+            # The name of a group of rows, or a title.
+            continue
+        rest = [values[column] for column in sorted(values)]
+        while rest and isinstance(rest[0], str) and not is_mark(rest[0]):
+            rest.pop(0)
+        texts = [value for value in rest if isinstance(value, str)]
+        has_figures = cells.count_figures(row) > 0
+        if (
+            not rest
+            or len(rest) == len(values)
+            or not (has_figures or len(texts) == len(rest))
+            or not all(
+                is_mark(text) or (has_figures and not _FOOTNOTE.sub("", text))
+                for text in texts
+            )
+        ):
+            break
+        first = row
+    return first
 
 
 def _divide(
