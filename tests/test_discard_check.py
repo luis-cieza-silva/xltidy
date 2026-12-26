@@ -257,11 +257,27 @@ def test_totals_that_nobody_declares_are_not_lost_figures():
 
 def test_the_summary_says_how_many_numbers_were_discarded():
     pages = [["Contents", "Page"], ["Stores", 1], ["Staff", 2]]
-    book = make_book(Stores=[["North"]], Index=pages)
+    book = make_book(Stores=[["North", 5]], Index=pages)
     index = Discard("Index", "A1:B3", "index")
 
-    checked = run_checks(book, make_result(book, ["Stores!A1"], [index]))
+    checked = run_checks(book, make_result(book, ["Stores!A1", "Stores!B1"], [index]))
 
     assert checked.summary == (
         "The checks passed. The recipe discards 2 numbers: read the reasons."
     )
+
+
+def test_a_file_with_one_column_of_figures_cannot_lose_it_without_a_doubt():
+    book = make_book(Sales=[["Store", "Sales"], ["North", 10], ["South", 20]])
+    names = ["Sales!A2", "Sales!A3"]
+    discarded = [Discard("Sales", "A1:B1", "header"), Discard("Sales", "B2:B3", "x")]
+
+    checked = run_checks(book, make_result(book, names, discarded))
+
+    # It could also be an index, and then a failure could not be corrected.
+    assert checked.report.warnings[_NO_FIGURES].is_doubtful
+    assert checked.accounting.discarded["x"].is_suspicious
+
+    one = make_book(Sales=[["Store", "Version"], ["North", 7]])
+    alone = [Discard("Sales", "B2", "version of the form")]
+    assert not check(one, "Sales!A2", discarded=alone).has_doubts

@@ -189,7 +189,7 @@ It also looks for content that the recipe left out. Every cell with content must
 
 - **Left out:** if a row, a note or a whole sheet is missing, it fails and lists the ranges, such as `'Table 1', A12:F14`.
 - **Discarded:** it shows how many numbers of the file are in the tables, how many are totals, and how many were discarded for each reason, with their cells. All of them add up. Read the reasons, which are in quotes: the recipe writes them, and xltidy does not judge if they are right.
-- **Discarded data:** if the recipe discards more figures of a sheet than it puts in the tables, xltidy says that some figures may be missing. If the tables have no figures at all, it fails. It does not count totals, zeros, numbers that stand for missing data, or a single column, such as the pages of an index.
+- **Discarded data:** if the recipe discards more figures of a sheet than it puts in the tables, xltidy says that some figures may be missing. If the tables have no figures at all, it fails. It does not count totals, zeros or numbers that stand for missing data. A single column, such as the pages of an index, only gives this warning if the tables have no figures.
 - **Hidden:** hidden sheets, rows and columns follow the same rule. It also warns if the tables use them.
 
 Finally, it adds up the parts of each total that the recipe declares and compares them with the file:

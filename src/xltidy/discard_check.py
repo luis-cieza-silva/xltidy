@@ -78,12 +78,16 @@ def check_discarded_data(
             if (sheet.name, position) not in known
             and _is_figure(sheet, sheet.cells[position], fillers)
         }
-        if len(discarded) > in_tables and _looks_like_table(discarded):
-            found.suspicious |= {(sheet.name, position) for position in discarded}
+        if len(discarded) > in_tables and (columns := _count_columns(discarded)):
             given = Counter(reasons[position] for position in discarded)
-            problems.append((sheet.name, in_tables, len(discarded), given))
+            problems.append((sheet.name, in_tables, discarded, given, columns))
 
-    for name, in_tables, count, given in problems:
+    for name, in_tables, discarded, given, columns in problems:
+        is_table = columns >= _MIN_COLUMNS
+        if has_figures and not is_table:
+            continue
+        found.suspicious |= {(name, position) for position in discarded}
+        count = len(discarded)
         shown = ", ".join(quote(r) for r, _ in given.most_common(_MAX_REASONS))
         more = ", ..." if len(given) > _MAX_REASONS else ""
         text = (
@@ -92,8 +96,11 @@ def check_discarded_data(
         )
         if has_figures:
             found.report.warn(_MOST_DISCARDED, text, weight=count, is_doubtful=True)
-        else:
+        elif is_table:
             found.report.fail(_NO_FIGURES, text, weight=count)
+        else:
+            # It can be a file with only an index, so there would be nothing to correct.
+            found.report.warn(_NO_FIGURES, text, weight=count, is_doubtful=True)
     if has_content and not uses_content:
         found.report.fail(_EMPTY)
     return found
@@ -134,6 +141,7 @@ def _is_amount(cell: Cell) -> bool:
     return is_number(cell) and not _YEAR.fullmatch(str(cell.value).strip())
 
 
-def _looks_like_table(positions: set[Position]) -> bool:
+def _count_columns(positions: set[Position]) -> int:
+    """Count the columns with more than one of these numbers."""
     columns = Counter(column for _, column in positions)
-    return sum(n >= _MIN_IN_COLUMN for n in columns.values()) >= _MIN_COLUMNS
+    return sum(n >= _MIN_IN_COLUMN for n in columns.values())
