@@ -1,8 +1,14 @@
 # xltidy
 
-A harness that helps an AI agent turn hard-to-read Excel files into tidy tables. The output is Python code that transforms the file without AI.
+Turns hard-to-read Excel files into tidy tables, and checks every figure against the file.
 
-**Status:** early development. It can show what an Excel file contains, and turn it into tables with a recipe that you or an AI agent write. It cannot write the recipe on its own yet.
+- `inspect` shows what an Excel file contains and warns about what could lead to wrong data.
+- `check` compares the tables with the file and says what is missing or does not match.
+- `convert` saves the tables as CSV or Excel files.
+
+The tables come from a recipe: a Python file that says how to read one kind of Excel file. Write it as you prefer, by hand or [with an AI agent](#use-it-with-an-ai-agent).
+
+**Status:** early development.
 
 ## Inspect a file
 
@@ -54,7 +60,7 @@ Give your agent the Excel file and [AGENT_GUIDE.md](AGENT_GUIDE.md), and ask it 
 
 ## Recipes
 
-A recipe is a Python file with one function that turns one kind of Excel file into tables, without AI. For a sheet like this:
+A recipe is a Python file with one function that turns one kind of Excel file into tables. For a sheet like this:
 
 | Region | 2023 | 2024 |
 |---|---|---|
@@ -225,7 +231,7 @@ The `.xlsx` file has one sheet per table, with the name of the table. Excel acce
 
 xltidy never changes or cuts a value to make it fit. If Excel cannot hold a table, such as one with more than 1,048,575 rows or with dates before 1900, it stops and suggests CSV. Text that starts with `=` is saved as text in `.xlsx`, but Excel may read it as a formula if you open the CSV file.
 
-> **Security warning:** xltidy runs code written by an AI model that has read your file. A crafted file could try to manipulate the model. By default, recipes run without isolation. `--docker` reduces the risk and does not remove it. Small local models may be easier to manipulate. Review a recipe before trusting it.
+> **Security warning:** a recipe is code that runs on your computer. If an AI model wrote it after reading your file, a crafted file could have tried to manipulate the model. By default, recipes run without isolation. `--docker` reduces the risk and does not remove it. Small local models may be easier to manipulate. Review a recipe before trusting it.
 
 ## Benchmark
 
@@ -237,9 +243,15 @@ xltidy never changes or cuts a value to make it fit. If Excel cannot hold a tabl
 
 ## Español
 
-Harness que ayuda a un agente de IA a convertir Excel difíciles en tablas tidy. El resultado es código Python que transforma el archivo sin IA.
+Convierte archivos Excel difíciles de leer en tablas tidy y compara cada cifra con el archivo.
 
-**Estado:** desarrollo inicial. Ya muestra qué contiene un Excel y lo convierte en tablas con una receta escrita por ti o por un agente de IA. Todavía no escribe la receta por su cuenta.
+- `inspect` muestra qué contiene un Excel y avisa sobre lo que podría llevar a datos incorrectos.
+- `check` compara las tablas con el archivo y dice qué falta o qué no coincide.
+- `convert` guarda las tablas en archivos CSV o Excel.
+
+Las tablas salen de una receta: un archivo de Python que dice cómo leer un tipo de Excel. Escríbela como prefieras, a mano o [con un agente de IA](#usarlo-con-un-agente-de-ia).
+
+**Estado:** desarrollo inicial.
 
 ### Inspeccionar un archivo
 
@@ -264,7 +276,7 @@ Dale a tu agente el Excel y [AGENT_GUIDE.md](AGENT_GUIDE.md), y pídele que siga
 
 ### Recetas
 
-Una receta es un archivo de Python con una función que convierte un tipo de Excel en tablas, sin IA. Cada valor dice de qué celda salió, para poder compararlo con el archivo. Hay un ejemplo en la sección [Recipes](#recipes).
+Una receta es un archivo de Python con una función que convierte un tipo de Excel en tablas. Cada valor dice de qué celda salió, para poder compararlo con el archivo. Hay un ejemplo en la sección [Recipes](#recipes).
 
 Si un texto termina con una marca, como `2024 (e)` o `Abril P/`, la receta debe ponerla en su propia columna, porque suele decir que la cifra es estimada o preliminar. Si una fila usa ese texto y pierde la marca, `check` avisa que puede haber cifras equivocadas.
 
@@ -320,7 +332,7 @@ Algunos archivos tienen letras dañadas por una conversión antigua, como `CA¥A
 
 **Límites conocidos:** xltidy no detecta un valor correcto puesto bajo la etiqueta equivocada, como la cifra de otra región, salvo que haga fallar un total. xltidy encuentra los totales no declarados solo si están junto a sus partes, en la misma fila o columna.
 
-> **Aviso de seguridad:** las recetas son código escrito por un modelo de IA que leyó tu archivo. Por defecto se ejecutan sin aislamiento; `--docker` reduce el riesgo, pero no lo elimina. Revisa una receta antes de confiar en ella.
+> **Aviso de seguridad:** una receta es código que se ejecuta en tu computadora. Si la escribió un modelo de IA después de leer tu archivo, un archivo malicioso pudo intentar manipularlo. Por defecto se ejecutan sin aislamiento; `--docker` reduce el riesgo, pero no lo elimina. Revisa una receta antes de confiar en ella.
 
 ### Benchmark
 
