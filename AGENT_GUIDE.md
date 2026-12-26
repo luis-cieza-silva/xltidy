@@ -237,6 +237,7 @@ Look here only for a message that you got, and do not prepare for the others. Ea
 | `The value is empty, but its cell has content.` | Use the content of the cell. If the row does not have that label, use `Value(None, sheet.name_origin)` |
 | `This content is not in the tables, and the recipe does not discard it.` | Look at those cells. If they are data, add them. If not, discard them with a reason |
 | `This hidden content is not in the tables` | Look at it with `--range`. To include it, start `transform` with `book = book.with_hidden()`. If it is not data, discard it with a reason |
+| `The tables have no figures` or `The tables have no content of the file` | The recipe discards the data. Read the sheets of the message, and put their figures in tables |
 | `This content is in a table, and the recipe also discards it.` | Make the discarded range smaller. A header that a value cites is already used |
 | `The parts do not add up to the total.` | Look for missing or repeated parts, or for a subtotal between them. If the difference is only rounding, use the tolerance that the message says |
 | `A column that tells them apart may be missing.` | Two rows are the same: a label is missing, such as the year, the group or the unit |
@@ -252,6 +253,7 @@ Look here only for a message that you got, and do not prepare for the others. Ea
 | `Excel shows these numbers` | The unit of the title may not apply to the saved number. Check it. If the table does not say any unit, add it without the scale: "dollars" |
 | `The file says that these figures are in thousands` | The table lost its unit. Add a column `unit` that cites the cell that the message shows, or put the unit in the name of the column. If that text is not the unit of these figures, explain it to the user |
 | `The recipe discards numbers. Check the reason.` | If they are totals, declare them. If they are data, add them to a table |
+| `The recipe discards most of the figures of this sheet.` | Look at the sheet. If it has data, put it in a table. If it is a draft, or a copy of another sheet, explain it to the user |
 | `The recipe declares no totals` | If the file has any, declare them. If the message says that it has some, look at the cells that it shows |
 | `These numbers are in no table, but a total of the file includes them.` | A row or a column of data is probably missing, such as a hidden month. Add it. Do not remove the total |
 | `These rows are the sum of other rows of their table` | They are totals, such as a region in the column of the cities. Take them out of the table, discard them, and declare them with `Total` |
@@ -269,7 +271,7 @@ Look here only for a message that you got, and do not prepare for the others. Ea
 
 These make the check pass and leave the data wrong. **Never do them:**
 
-- Discard data, or a large range, with a reason such as "other" or "not needed".
+- Discard data, or a large range, with a reason such as "other" or "not needed". If you cannot finish a sheet, let the check fail and say which one is missing.
 - Use a tolerance larger than the rounding of the file to hide a difference. If the file itself does not add up, accept only that cell, with the smallest tolerance, and tell the user.
 - Remove a `Total` because it fails.
 - Discard the header of a column whose figures are in a table. That header is one of their labels, such as the year or the month, so a value must cite it.

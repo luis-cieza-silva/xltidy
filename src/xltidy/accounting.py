@@ -47,9 +47,12 @@ class Accounting:
     texts: dict[str, int] = field(default_factory=dict)
 
     @property
+    def discarded_numbers(self) -> int:
+        return sum(group.numbers for group in self.discarded.values())
+
+    @property
     def outside(self) -> int:
-        groups = [*self.discarded.values(), self.left_out]
-        return self.totals + sum(group.numbers for group in groups)
+        return self.totals + self.discarded_numbers + self.left_out.numbers
 
     @property
     def numbers(self) -> int:

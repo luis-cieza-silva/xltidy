@@ -189,6 +189,7 @@ It also looks for content that the recipe left out. Every cell with content must
 
 - **Left out:** if a row, a note or a whole sheet is missing, it fails and lists the ranges, such as `'Table 1', A12:F14`.
 - **Discarded:** it shows how many numbers of the file are in the tables, how many are totals, and how many were discarded for each reason, with their cells. All of them add up. Read the reasons, which are in quotes: the recipe writes them, and xltidy does not judge if they are right.
+- **Discarded data:** if the recipe discards more figures of a sheet than it puts in the tables, xltidy says that some figures may be missing. If the tables have no figures at all, it fails. It does not count totals, zeros, numbers that stand for missing data, or a single column, such as the pages of an index.
 - **Hidden:** hidden sheets, rows and columns follow the same rule. It also warns if the tables use them.
 
 Finally, it adds up the parts of each total that the recipe declares and compares them with the file:
@@ -295,7 +296,7 @@ Después, tanto con `convert` como con `check`, xltidy vuelve a leer el archivo 
 
 Algunos archivos ponen un número como `-999999.999` donde falta una cifra. `inspect` y `check` avisan de los números negativos hechos solo de nueves, desde `-99`, que aparecen más de una vez en el archivo, y de sus sumas. La receta puede dejarlos vacíos con `Value(None, celda)`, y `check` dice cuántos son. Cualquier otro número que quede vacío falla. No detectan una suma que los mezcla con cifras reales, ni los que están escritos como texto.
 
-También busca contenido que la receta dejó fuera. Cada celda con contenido debe estar en una tabla o descartada con un motivo. Si falta una fila, una nota o una hoja, falla y dice qué rangos son. Muestra cuántos números del archivo están en las tablas, cuántos son totales y cuántos se descartaron por cada motivo, con sus celdas. Las cuentas cuadran. Lee los motivos, que están entre comillas: los escribe la receta, y xltidy no juzga si son correctos.
+También busca contenido que la receta dejó fuera. Cada celda con contenido debe estar en una tabla o descartada con un motivo. Si falta una fila, una nota o una hoja, falla y dice qué rangos son. Muestra cuántos números del archivo están en las tablas, cuántos son totales y cuántos se descartaron por cada motivo, con sus celdas. Las cuentas cuadran. Lee los motivos, que están entre comillas: los escribe la receta, y xltidy no juzga si son correctos. Si la receta descarta más cifras de una hoja de las que pone en las tablas, avisa que pueden faltar datos; si las tablas no tienen ninguna cifra, falla.
 
 Por último, suma las partes de cada total que declara la receta y compara el resultado con el archivo. Si no cuadra, falla y muestra la diferencia, pero nunca corrige las cifras. Si a una parte le falta el número, como `n.d.`, avisa que no se puede verificar. También avisa si la receta no declara totales. Además, busca por su cuenta los totales del archivo, y avisa que puede haber cifras o etiquetas equivocadas si uno solo cuadra con un número que no está en ninguna tabla, como un mes que la receta descartó como copia, o si la receta no declaró ninguno.
 

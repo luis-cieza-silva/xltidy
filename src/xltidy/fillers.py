@@ -67,6 +67,27 @@ def find_fillers(book: Book) -> Fillers:
     return fillers
 
 
+class FillerNumbers:
+    """The numbers that stand for missing data in a file, and the sums of them.
+
+    A sum can lose its sign: a margin of two missing figures can be 999999.999.
+    """
+
+    def __init__(self, book: Book):
+        self._repeated = set(find_fillers(book).repeated)
+        self._long = [
+            v for v in self._repeated if len(_digits(v)) >= _MIN_DIGITS_FOR_SUMS
+        ]
+
+    def __contains__(self, value: CellValue) -> bool:
+        if isinstance(value, bool) or not isinstance(value, int | float):
+            return False
+        if value in self._repeated:
+            return True
+        size = -abs(value)
+        return any(size == v or _is_sum(size, v) for v in self._long)
+
+
 def filler_warnings(book: Book) -> list[BookWarning]:
     fillers = find_fillers(book)
     return [
