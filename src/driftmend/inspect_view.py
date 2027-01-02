@@ -1,8 +1,4 @@
-"""Explain to a person what `inspect` found, in the words of somebody who uses Excel.
-
-Each note says what happens, with an example of the file, where it is, why it matters
-and what to do. AI agents get the warnings of the readers, from `inspection`.
-"""
+"""Explain to a person what `inspect` found, in the words of somebody who uses Excel."""
 
 import re
 from collections.abc import Iterable, Iterator, Sequence
@@ -30,23 +26,18 @@ from driftmend.similar_sheets import find_similar
 _MAX_PLACES = 3
 _MAX_NAMES = 8
 _MAX_TEXT = 40
-# The titles of a table, and with them its unit, are at the top.
 _MAX_TITLE_ROW = 12
 _UNIT = re.compile(r"\b(miles|millones|thousands?|millions?)\b", re.IGNORECASE)
-# A format such as `#,##0.0,`, whose result is easy to know.
 _PLAIN_FORMAT = re.compile(r"[#0, ]+(?:\.(0+))?,+ *")
 
 _MAX_DATA_ROWS = 5
 _MAX_ROWS_ABOVE = 10
-# With two numbers, a row is of data and not a title with a year or a page.
 _MIN_NUMBERS_IN_ROW = 2
 _YEARS = range(1900, 2101)
 
 
 @dataclass(frozen=True, slots=True)
 class SheetGroup:
-    """Sheets with the same layout, or only one."""
-
     label: str
     sheets: list[Sheet] = field(default_factory=list)
 
@@ -59,8 +50,6 @@ class _Words:
     is_minor: bool = False
 
 
-# In the order in which they are shown: first what can give wrong data.
-# EXTENSION has its own text, and OTHER is for what nobody has explained yet.
 _WORDS = {
     WarningKind.SCALED: _Words(
         "Some numbers in the file are {divisor:,} times bigger than what Excel shows",
@@ -136,7 +125,6 @@ _WORDS = {
 def find_notes(
     book: Book, only: Sheet | None = None, more: Sequence[BookWarning] = ()
 ) -> list[Note]:
-    """Return what to review in the file, or in one sheet: first the most important."""
     sheets = [only] if only else book.sheets
     by_name = {sheet.name: sheet for sheet in sheets}
     groups: dict[str, list[BookWarning]] = {}
@@ -156,7 +144,6 @@ def find_notes(
     if hidden:
         found.append((order.index(WarningKind.HIDDEN), hidden))
     if outside := _explain_outside(sheets):
-        # Newer columns that are not printed matter more than some notes.
         place = order.index(WarningKind.FILLER_SUM)
         found.append((len(order) if outside.is_minor else place, outside))
     found.sort(key=lambda item: (item[1].is_minor, item[0]))
@@ -164,7 +151,6 @@ def find_notes(
 
 
 def group_sheets(book: Book) -> list[SheetGroup]:
-    """Join the sheets with the same layout, in the order of the file."""
     similar = find_similar(book.sheets)
     groups: dict[tuple, list[Sheet]] = {}
     for sheet in book.sheets:
@@ -175,10 +161,6 @@ def group_sheets(book: Book) -> list[SheetGroup]:
 
 
 def pick_example(book: Book, notes: Iterable[Note]) -> tuple[Sheet, list[Cell]] | None:
-    """Choose a sheet and its first rows with data, with the titles above them.
-
-    It is a sheet with the most important thing to review, to see it in the data.
-    """
     with_data = {}
     for sheet in book.sheets:
         if sheet.visibility is Visibility.VISIBLE and _find_data_rows(sheet):
@@ -229,7 +211,6 @@ def _explain(
     has_many = len(sheets) > 1
     cell = cells.get(first.cells[0])
     if cell is None:
-        # The readers leave out the cells with an empty text.
         place = _name_place(first.cells[0], sheet, has_many)
         example = f"{place} has an empty text"
         return Note(
@@ -244,7 +225,6 @@ def _explain(
     title, to_do = words.title, words.to_do
     if first.kind is WarningKind.SCALED:
         divisor = find_divisor(cell.number_format)
-        # A small number, such as a zero, does not show the difference.
         big = (cells[c] for c in first.cells if cells[c].value >= divisor)
         cell = next(big, cell)
         title = title.format(divisor=divisor)
@@ -277,7 +257,6 @@ def _explain_hidden(sheets: Sequence[Sheet]) -> Note | None:
     first = found[name][0].first
     is_whole = sheet.visibility is not Visibility.VISIBLE
     hidden = [c for c in sheet.cells.values() if is_whole or sheet.is_hidden(c)]
-    # A number that is not zero says more than a zero or a title.
     cell = next(
         (c for c in hidden if c.type is CellType.NUMBER and c.value),
         next(c for c in hidden if c.coordinate == first),
@@ -293,7 +272,6 @@ def _explain_hidden(sheets: Sequence[Sheet]) -> Note | None:
 
 
 def _explain_outside(sheets: Sequence[Sheet]) -> Note | None:
-    """Explain what is outside of the area that the sheets print."""
     areas = {}
     for sheet in sheets:
         area = describe_print_area(sheet)
@@ -337,7 +315,6 @@ def _explain_outside(sheets: Sequence[Sheet]) -> Note | None:
 
 
 def _say_where(places: dict[str, list[str]], sheets: Sequence[Sheet]) -> str:
-    """Say once what repeats, such as "all 22 sheets, D10:K10"."""
     if not places:
         return ""
     lists = list(places.values())
@@ -368,13 +345,11 @@ def _some(items: Sequence[str], limit: int = _MAX_PLACES) -> str:
 
 
 def _join_cells(coordinates: Iterable[str]) -> list[str]:
-    """Turn D10, E10, D11 and E11 into D10:E11."""
     rows: dict[int, list[int]] = {}
     for coordinate in coordinates:
         cell = Range.parse(coordinate)
         rows.setdefault(cell.first_row, []).append(cell.first_column)
     blocks: list[Range] = []
-    # The blocks that end in the row before, by their columns.
     last: dict[tuple[int, int], int] = {}
     for row, columns in sorted(rows.items()):
         current = {}
@@ -438,7 +413,6 @@ def _format(value: CellValue) -> str:
 
 
 def _format_whole(value: int | float) -> str:
-    """Return the number of the file with separators, and without rounding it."""
     if isinstance(value, float) and "e" in repr(value):
         return repr(value)
     if isinstance(value, int) and value in _YEARS:
@@ -447,7 +421,6 @@ def _format_whole(value: int | float) -> str:
 
 
 def _format_scaled(cell: Cell) -> str | None:
-    """Return what Excel shows, or None if the format has something else."""
     number_format = LITERAL.sub("", cell.number_format).split(";")[0]
     found = _PLAIN_FORMAT.fullmatch(number_format)
     if not found or cell.value < 0:
@@ -459,7 +432,6 @@ def _format_scaled(cell: Cell) -> str | None:
 
 
 def _find_unit(sheet: Sheet) -> str | None:
-    """Return the title that says the unit, such as "Thousands of US$"."""
     for (row, _), cell in sorted(sheet.cells.items()):
         if row > _MAX_TITLE_ROW:
             break

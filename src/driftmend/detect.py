@@ -17,7 +17,6 @@ class FileType(StrEnum):
     XLSM = ".xlsm"
     XLSB = ".xlsb"
     ODS = ".ods"
-    # An Office file that cannot be opened without its password. The type is hidden too.
     ENCRYPTED = "encrypted"
     HTML = "HTML"
     XML = "XML"
@@ -25,7 +24,6 @@ class FileType(StrEnum):
     UNKNOWN = "unknown"
 
 
-# Extensions that promise a type.
 _EXPECTED_TYPES = {
     ".xlsx": FileType.XLSX,
     ".xls": FileType.XLS,
@@ -43,7 +41,6 @@ _EXPECTED_TYPES = {
 _ZIP_SIGNATURE = b"PK\x03\x04"
 _OLE2_SIGNATURE = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
 
-# The main part of a workbook has one of these types, in lowercase.
 _CONTENT_TYPES = {
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml": (
         FileType.XLSX
@@ -55,10 +52,8 @@ _ODS_MIME_TYPE = b"application/vnd.oasis.opendocument.spreadsheet"
 # Real files need a few KB. The limit stops a small ZIP that expands to gigabytes.
 _MAX_CONTENT_TYPES_SIZE = 5_000_000
 
-# The start of a text file is enough to tell what it is.
 _TEXT_SAMPLE_SIZE = 65_536
 _BINARY_CHARACTERS = re.compile(r"[\x00-\x08\x0e-\x1f]")
-# What can come before the first tag: comments, declarations and a doctype.
 _MARKUP_PREFIX = re.compile(r"\s*(?:<!--.*?-->|<\?.*?\?>|<!doctype[^>]*>)", re.I | re.S)
 _FIRST_TAG = re.compile(r"\s*<([a-z_][\w.:-]*)[\s/>]", re.I)
 _HTML_TAGS = {
@@ -69,7 +64,6 @@ _HTML_TAGS = {
 
 
 def detect_file_type(path: Path) -> FileType:
-    """Return the type of a file, or `UNKNOWN` if it is not one we recognize."""
     with path.open("rb") as file:
         start = file.read(_TEXT_SAMPLE_SIZE)
 
@@ -81,13 +75,11 @@ def detect_file_type(path: Path) -> FileType:
 
 
 def extension_disagrees(path: Path, file_type: FileType) -> bool:
-    """Tell whether the extension promises something other than the real type."""
     extension = path.suffix.lower()
     return extension in _EXPECTED_TYPES and _EXPECTED_TYPES[extension] != file_type
 
 
 def _detect_zip_type(path: Path) -> FileType:
-    """Look inside the ZIP for the part that says what the file is."""
     try:
         with zipfile.ZipFile(path) as archive:
             if "mimetype" in archive.namelist():
@@ -101,7 +93,6 @@ def _detect_zip_type(path: Path) -> FileType:
             return FileType.UNKNOWN
         content_types = ElementTree.fromstring(content)
     except Exception:
-        # A damaged ZIP can fail in many ways, and all mean the same here.
         return FileType.UNKNOWN
     for element in content_types:
         file_type = _CONTENT_TYPES.get(element.get("ContentType", "").lower())
@@ -111,11 +102,6 @@ def _detect_zip_type(path: Path) -> FileType:
 
 
 def _detect_ole2_type(path: Path) -> FileType:
-    """Look inside the OLE2 container for a workbook.
-
-    Old Word documents use the same container. So do .xlsx files with a password, but
-    an .xls with a password looks like any other until it is read.
-    """
     try:
         container = CompDoc(path.read_bytes(), logfile=io.StringIO())
         if container.locate_named_stream("EncryptedPackage")[0] is not None:
@@ -125,7 +111,6 @@ def _detect_ole2_type(path: Path) -> FileType:
             if container.locate_named_stream(name)[0] is not None:
                 return FileType.XLS
     except Exception:
-        # A damaged container can fail in many ways, and all mean the same here.
         pass
     return FileType.UNKNOWN
 
@@ -149,7 +134,6 @@ def _detect_text_type(start: bytes) -> FileType:
 
 
 def _decode(start: bytes) -> str | None:
-    """Decode the start of a text file, or return None if it is not text."""
     if start.startswith((b"\xff\xfe", b"\xfe\xff")):
         encodings = ["utf-16"]
     else:

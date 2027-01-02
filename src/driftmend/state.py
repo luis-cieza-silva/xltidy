@@ -28,18 +28,13 @@ _REPAIR = "repair.json"
 
 @dataclass(frozen=True, slots=True)
 class Kept:
-    """An Excel file that was kept, with the name that it had."""
-
     file: Path
-    # The run that wrote it.
     number: int
     table: Path
 
 
 @dataclass(frozen=True, slots=True)
 class KnownForm:
-    """One of the forms that a report had, and that the script reads well."""
-
     number: int
     example: Kept
     last: Kept
@@ -47,19 +42,14 @@ class KnownForm:
 
 @dataclass(frozen=True, slots=True)
 class Pending:
-    """A table that was made and not delivered."""
-
     file: Path
     table: Path | None
-    # The tables that the script makes now of each example, if they are others.
     examples: dict[int, Path]
     data: dict
 
 
 @dataclass(frozen=True, slots=True)
 class Version:
-    """The script, and the file of its forms if it had one, before a repair."""
-
     number: int
     files: dict[str, Path]
     data: dict
@@ -71,8 +61,6 @@ class State:
         self._root = root
         self.folder = root / script.name
 
-    # forms
-
     def list_forms(self) -> list[KnownForm]:
         forms = []
         for folder in _list_numbered(self.folder / "forms"):
@@ -82,7 +70,6 @@ class State:
         return forms
 
     def add_form(self, run: int, file: Path, table: bytes) -> int:
-        """Keep the first good file of a form, and its table."""
         known = _list_numbered(self.folder / "forms")
         number = int(known[-1].name) + 1 if known else 1
         self.set_example(number, run, file, table)
@@ -111,14 +98,11 @@ class State:
                 (new / _TABLE).write_bytes(table)
             target = folder / f"{kind}-{run:04}"
             if target.exists():
-                # Twice in one run: the second one is the good one.
                 old.remove(target)
                 target.rename(Path(temporary, "old"))
             new.rename(target)
         for path in old:
             shutil.rmtree(path)
-
-    # what stopped
 
     def set_pending(
         self,
@@ -134,7 +118,6 @@ class State:
             (folder / _TABLE).write_bytes(table)
         for form, content in examples.items():
             (folder / f"form-{form}.csv").write_bytes(content)
-        # The last one: without it, there is nothing pending.
         write_whole(folder / _PENDING, json.dumps(data, ensure_ascii=False).encode())
 
     def get_pending(self) -> Pending | None:
@@ -155,8 +138,6 @@ class State:
             (folder / _PENDING).unlink(missing_ok=True)
             shutil.rmtree(folder)
 
-    # versions of the script
-
     def add_version(self, run: int, files: dict[str, bytes], data: dict) -> None:
         folder = self._make(self.folder / "versions" / f"{run:04}" / "before")
         for name, content in files.items():
@@ -164,11 +145,10 @@ class State:
         self._save_version(folder.parent, data)
 
     def get_last_version(self) -> Version | None:
-        """Return the one before the last repair that was not undone."""
         for folder in reversed(_list_numbered(self.folder / "versions")):
             path = folder / _REPAIR
             if not path.exists():
-                continue  # The run was cut before it changed anything.
+                continue
             data = json.loads(path.read_text("utf-8"))
             if not data.get("is_undone"):
                 files = {p.name: p for p in sorted((folder / "before").iterdir())}
@@ -183,10 +163,7 @@ class State:
         content = json.dumps(data, ensure_ascii=False).encode()
         write_whole(folder / _REPAIR, content)
 
-    # records
-
     def start_run(self) -> int:
-        """Take the next number, also if another run starts at the same time."""
         folder = self._make(self.folder / "runs")
         number = max((int(p.stem) for p in folder.glob("*.json")), default=0) + 1
         while True:
@@ -203,7 +180,6 @@ class State:
 
     def list_records(self) -> list[dict]:
         paths = sorted((self.folder / "runs").glob("*.json"), key=lambda p: int(p.stem))
-        # An empty one is of a run that was cut, or that has not finished.
         return [
             json.loads(text) if (text := path.read_text("utf-8")) else _cut(path)
             for path in paths
@@ -213,13 +189,11 @@ class State:
         folder.mkdir(parents=True, exist_ok=True)
         ignore = self._root / ".gitignore"
         if not ignore.exists():
-            # The files can be private.
             ignore.write_text("*\n")
         return folder
 
 
 def write_whole(path: Path, content: bytes) -> None:
-    """Write a file so that nobody can see half of it."""
     handle, temporary = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
     try:
         with os.fdopen(handle, "wb") as stream:

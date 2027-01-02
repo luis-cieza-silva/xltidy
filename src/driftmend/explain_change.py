@@ -1,8 +1,4 @@
-"""Explain to a person what changed between the files of a report.
-
-If several sheets changed in the same way, it is said once. AI agents get every column,
-from `compare_view`.
-"""
+"""Explain to a person what changed between the files of a report."""
 
 from collections.abc import Sequence
 from dataclasses import replace
@@ -31,7 +27,6 @@ from driftmend.notes import Note, Page, Part, count, join_words
 
 _MAX_NAMES = 4
 _MAX_WHICH = 5
-# A name can have all the titles above it.
 _MAX_TEXT = 200
 
 
@@ -44,7 +39,6 @@ def explain_comparison(comparison: Comparison) -> Page:
             for number, group in enumerate(comparison.groups, start=1)
         ]
         parts.append(Part("Files with the same form are together", tuple(lines)))
-    # Why something matters is said only the first time.
     known: set[str] = set()
     for change in comparison.changes:
         if change.is_change:
@@ -78,7 +72,6 @@ def _answer(comparison: Comparison) -> tuple[str, str]:
 
 
 def _join_files(group: Sequence[File], files: Sequence[File]) -> str:
-    """Return the first and the last one if they go together, with how many."""
     names = [file.name for file in group]
     members = {id(file) for file in group}
     places = [index for index, file in enumerate(files) if id(file) in members]
@@ -108,7 +101,6 @@ def _explain_file(change: FileChange, known: set[str]) -> Part:
         lines.append(f"The sheets are in another order: {names}")
     title = f"What changed in {change.after.name}, compared with {change.before.name}"
 
-    # What changed in the same way in several sheets, together.
     groups: dict[Note, list[str]] = {}
     for sheet in change.sheets:
         if sheet.is_change:
@@ -134,7 +126,6 @@ def _explain_file(change: FileChange, known: set[str]) -> Part:
 
 
 def _explain_rows(change: FileChange) -> Note | None:
-    """Say how many names of rows are new or gone, with a line for each sheet."""
     found = []
     for sheet in change.sheets:
         if sheet.is_change and (sheet.new_rows or sheet.gone_rows):
@@ -287,7 +278,6 @@ def _has_same_words(pair: Pair) -> bool:
 
 
 def _list_moves(sheet: SheetChange) -> list[str]:
-    """Return a line for the columns that moved together: the first and the last."""
     lines = []
     for offset, group in groupby(sheet.pairs, lambda pair: pair.offset):
         if not offset:

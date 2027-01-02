@@ -1,8 +1,3 @@
-"""Draw the images of the README, in English and in Spanish: python assets/draw.py
-
-`tests/test_readme.py` checks that the message is the one that driftmend gives.
-"""
-
 from pathlib import Path
 from xml.sax.saxutils import escape
 
@@ -114,7 +109,6 @@ def draw(width, height, parts, title, fill="#f8fafc"):
         f'<path d="M0 0L10 5L0 10z" fill="{color}"/></marker>'
         for color in (GRAY, GREEN, RED)
     )
-    # It has its own background, so it looks the same in light and in dark mode.
     return (
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" '
         f'width="{width}" height="{height}" role="img">'

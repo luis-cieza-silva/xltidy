@@ -1,5 +1,3 @@
-"""Workbooks that cannot be read: the message says why, and what to do."""
-
 import io
 import struct
 import zipfile
@@ -16,10 +14,8 @@ from driftmend.read import read_book
 
 
 def make_ole2(stream: str, content: bytes) -> bytes:
-    """Return an OLE2 container with one stream."""
     file = io.BytesIO()
     XlsDoc().save(file, content)
-    # The writer always uses the same name. A name takes 64 bytes, then its size.
     old = "Workbook".encode("utf-16-le").ljust(64, b"\0") + struct.pack("<H", 18)
     size = 2 * len(stream) + 2
     new = stream.encode("utf-16-le").ljust(64, b"\0") + struct.pack("<H", size)
@@ -35,7 +31,6 @@ def make_encrypted_xls() -> bytes:
     workbook = xlwt.Workbook()
     workbook.add_sheet("Sheet1").write(0, 0, "Region")
     content = workbook.get_biff_data()
-    # The record that says how the file is encrypted goes after the first one.
     end = 4 + struct.unpack_from("<H", content, 2)[0]
     encryption = struct.pack("<HHHHH", 0x002F, 6, 0, 0x1234, 0x5678)
     return make_ole2("Workbook", content[:end] + encryption + content[end:])
@@ -57,7 +52,6 @@ def test_a_password(tmp_path, make, name):
 
 
 def test_a_protected_sheet_can_be_read(tmp_path):
-    """Its password only stops changes in Excel: the content is not encrypted."""
     path = tmp_path / "report.xlsx"
     with xlsxwriter.Workbook(path) as workbook:
         sheet = workbook.add_worksheet()

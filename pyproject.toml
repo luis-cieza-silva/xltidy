@@ -46,7 +46,6 @@ requires = ["uv_build>=0.14,<0.15"]
 build-backend = "uv_build"
 
 [tool.ruff.lint]
-# Errors, unused code, import order, likely bugs and outdated syntax.
 select = ["E", "F", "I", "B", "UP"]
 
 [tool.pytest.ini_options]

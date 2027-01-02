@@ -1,5 +1,3 @@
-"""What a person reads after `compare`."""
-
 import pytest
 
 from driftmend.compare import compare_files
@@ -43,7 +41,6 @@ def test_what_changed_in_several_sheets_is_said_once(tmp_path):
 
     assert text.count("1 column is new") == 2
     assert text.count("Where           all 3 sheets") == 4
-    # Why it matters is said only the first time.
     assert text.count("A script that takes a column by its letter") == 1
 
 

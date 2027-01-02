@@ -11,7 +11,7 @@ _CHUNK = 65_536
 
 
 class RunError(Exception):
-    """The program did not give a result. The message is meant for the user."""
+    pass
 
 
 def exchange(
@@ -20,11 +20,6 @@ def exchange(
     timeout: float,
     stop: Callable[[], object],
 ) -> tuple[bytes, str]:
-    """Send the request and return the output and the start of the errors.
-
-    `stop` ends the process and everything it started. It is called if the time runs
-    out. Whoever calls this cleans up, because it can also end with an error.
-    """
     timed_out = threading.Event()
 
     def on_timeout() -> None:
@@ -69,15 +64,13 @@ def _send(stream: IO[bytes], request: bytes) -> None:
         with stream:
             stream.write(request)
     except OSError:
-        pass  # The process stopped before reading everything.
+        pass
 
 
 def _keep_start(stream: IO[bytes], kept: bytearray) -> None:
-    """Read everything, so the process does not block, but keep only the start."""
     while chunk := stream.read1(_CHUNK):
         kept += chunk[: max(0, _MAX_ERROR_OUTPUT - len(kept))]
 
 
 def clean(text: str) -> str:
-    """Remove control characters, which could change what the terminal shows."""
     return "".join(c for c in text if c == "\n" or c.isprintable())

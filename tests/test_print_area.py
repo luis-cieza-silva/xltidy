@@ -1,5 +1,3 @@
-"""The print area can be the published table, or an old part of it."""
-
 import struct
 import zipfile
 
@@ -27,9 +25,7 @@ from .test_human import draw, make_book
         ("'My data'!$C$7", [Range(7, 3, 7, 3)]),
         ("'My data'!$A:$C", [Range(1, 1, 1_048_576, 3)]),
         ("'My data'!$2:$9", [Range(2, 1, 9, 16_384)]),
-        # Excel writes two quotes for each one in the name.
         ("'It''s, a!b'!$A$1:$B$2", [Range(1, 1, 2, 2)]),
-        # Deleted areas and formulas.
         ("#REF!", []),
         ("'My data'!#REF!", []),
         ("'My data'!$A$1:$B$2,'My data'!#REF!", []),
@@ -41,7 +37,6 @@ def test_xlsx(tmp_path, area, expected):
     path = tmp_path / "report.xlsx"
     with xlsxwriter.Workbook(path) as workbook:
         workbook.add_worksheet("Other").write("A1", 1)
-        # The sheets with a chart count for the position of the next ones.
         chart = workbook.add_chart({"type": "bar"})
         chart.add_series({"values": "=Other!$A$1"})
         workbook.add_chartsheet("Chart").set_chart(chart)
@@ -53,7 +48,6 @@ def test_xlsx(tmp_path, area, expected):
 
 
 def add_print_area(path, sheet, area):
-    """Write the name as it is, because no library writes all that Excel can."""
     with zipfile.ZipFile(path) as file:
         parts = {name: file.read(name) for name in file.namelist()}
     name = (
@@ -68,12 +62,9 @@ def add_print_area(path, sheet, area):
 
 
 class XlsWithPrintArea(xlwt.Workbook):
-    """xlwt does not write print areas, so add the record of the name."""
-
     formula = b""
 
     def _Workbook__all_links_rec(self):
-        # Built in, one letter, for the second sheet, and 6 means Print_Area.
         size = len(self.formula)
         name = struct.pack("<HBBHHHBBBB", 0x20, 0, 1, size, 0, 2, 0, 0, 0, 0)
         name += b"\0\x06" + self.formula
@@ -82,7 +73,6 @@ class XlsWithPrintArea(xlwt.Workbook):
 
 
 def area_token(*coordinates):
-    # The 1 is the position of "Data" in the list of cited sheets.
     return struct.pack("<BHHHHH", 0x3B, 1, *coordinates)
 
 
@@ -90,19 +80,16 @@ def area_token(*coordinates):
     ("formula", "expected"),
     [
         (area_token(1, 8, 0, 3), [Range(2, 1, 9, 4)]),
-        # Two areas, and the sign that joins them.
         (
             area_token(0, 1, 0, 1) + area_token(3, 8, 3, 4) + b"\x10",
             [Range(1, 1, 2, 2), Range(4, 4, 9, 5)],
         ),
-        # An area that was deleted.
         (struct.pack("<BH8x", 0x3D, 1), []),
     ],
 )
 def test_xls(tmp_path, formula, expected):
     workbook = XlsWithPrintArea()
     workbook.formula = formula
-    # A formula that cites the other sheet makes xlwt write the list of sheets.
     other, data = workbook.add_sheet("Other"), workbook.add_sheet("Data")
     other.write(0, 0, xlwt.Formula("Data!A1"))
     data.write(0, 0, 1)
@@ -126,7 +113,6 @@ def test_inspect_shows_it_and_takes_the_sample_from_it():
     summary = summarize(make_book(sheet))
     [described] = summary["sheets"]
 
-    # Without the cell with only a space.
     assert described["print_area"] == {
         "ranges": ["A1:B3"],
         "cells_outside": 22,

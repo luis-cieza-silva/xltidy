@@ -20,7 +20,6 @@ BANKS = ["North", "South", "East"]
 
 
 def save(path, rows, *, sheet="Data", merged=(), more=None, start=(1, 1)):
-    """Save the rows as they are. `more` has other sheets: name and rows."""
     workbook = Workbook()
     workbook.active.title = sheet
     for name, content in {sheet: rows, **(more or {})}.items():
@@ -35,7 +34,6 @@ def save(path, rows, *, sheet="Data", merged=(), more=None, start=(1, 1)):
 
 
 def make_banks(banks, year=2023, unit="soles", seed=1):
-    """Return a table with two columns for each bank, under its name."""
     top, below = [None], ["Account"]
     for bank in banks:
         top += [bank, None]
@@ -65,9 +63,6 @@ def compare_tables(folder, before, after):
 
 def list_letters(columns):
     return [column.letter for column in columns]
-
-
-# What is not a change
 
 
 def test_other_figures_dates_and_rows_are_not_a_change(tmp_path):
@@ -103,9 +98,6 @@ def test_how_the_lines_of_a_header_are_divided_is_not_a_change(tmp_path):
 
     assert not sheet.moves_columns
     assert not sheet.renamed and not sheet.restyled
-
-
-# What is a change
 
 
 def test_a_new_group_moves_the_next_ones(tmp_path):
@@ -189,7 +181,6 @@ def test_the_years_say_which_column_is_new(tmp_path, after, new, moved):
 
     assert list_letters(sheet.new) == new
     assert len(sheet.moved) == moved
-    # The groups and the changes say the same.
     assert (len(comparison.groups) == 2) == sheet.moves_columns
 
 
@@ -205,7 +196,6 @@ def test_the_years_say_which_column_is_new(tmp_path, after, new, moved):
         ("Año-fiscal", "Año-fiscal"),
         ("Año_fiscal", "Año_fiscal"),
         ("Ano fiscal", "Ano fiscal"),
-        # The mark of the "ñ" is saved apart from the letter.
         ("An\u0303o fiscal", "An\u0303o fiscal"),
     ],
 )
@@ -231,7 +221,6 @@ def test_a_name_that_looks_the_same(tmp_path, name, shown):
 )
 @pytest.mark.parametrize("encoding", ["cp1252", "latin-1"])
 def test_letters_damaged_by_another_encoding(text, encoding):
-    # Windows-1252 has no sign for some bytes, and programs leave them as Latin-1 does.
     damaged = "".join(
         bytes([byte]).decode("latin-1" if byte in b"\x81\x8d\x8f\x90\x9d" else encoding)
         for byte in text.encode()
@@ -250,7 +239,6 @@ def test_compare_says_the_damaged_letters(tmp_path):
     [sheet] = change.sheets
 
     assert list(sheet.damaged.values()) == ["AÃ±o", "PerÃº", "Jun\ufffdn"]
-    # It is still the same column.
     assert all(pair.is_sure for pair in sheet.pairs)
     text = " ".join(render(comparison).split())
     assert '3 texts have letters damaged by another encoding: B1 is "AÃ±o"' in text
@@ -269,7 +257,6 @@ def test_only_the_capital_letters_change(tmp_path):
     assert not sheet.moves_columns and not sheet.renamed
     assert [pair.after.name for pair in sheet.restyled] == ["MONTO", "Tasa (2)"]
     assert '"Monto" is now "MONTO"' in render(comparison)
-    # A script that looks for the letter still reads the same.
     assert len(comparison.groups) == 1
 
 
@@ -299,7 +286,6 @@ def test_another_scale_is_another_form(tmp_path):
 
 
 def test_what_each_letter_had_and_has(tmp_path):
-    """The columns without a name say nothing, and the others say what changed."""
     rows = [
         [None, None, "January", None, "February", None],
         [None, None, "Amount", "%", "Amount", "%"],
@@ -356,9 +342,6 @@ def test_a_first_row_with_missing_figures_is_not_a_header(tmp_path, row):
     assert not change.is_change
 
 
-# Sheets
-
-
 def test_sheets_are_paired_by_their_content(tmp_path):
     income = make_table(["Item", "Wages", "Rent"], seed=2)
     income[1][0], income[2][0] = "Interest", "Fees"
@@ -373,7 +356,6 @@ def test_sheets_are_paired_by_their_content(tmp_path):
     pairs = [(sheet.before.sheet, sheet.after.sheet) for sheet in change.sheets]
     assert pairs == [("A", "2"), ("B", "1")]
     assert not change.moves_columns
-    # A script that reads the first sheet takes the other one.
     assert change.is_other_form
     assert 'The sheets are in another order: "1", "2"' in render(comparison)
 
@@ -390,9 +372,6 @@ def test_new_and_gone_sheets(tmp_path):
     assert 'New sheet: "Extra"' in text
 
 
-# Never in silence
-
-
 def test_another_report_is_not_a_list_of_changes(tmp_path):
     before = make_table(["City", "Sales", "Costs", "Taxes"])
     after = make_table(["Port", "Ships", "Crews", "Tons", "Days", "Fuel", "Docks"])
@@ -404,7 +383,6 @@ def test_another_report_is_not_a_list_of_changes(tmp_path):
 
 
 def test_a_sheet_is_known_by_its_texts_wherever_they_are(tmp_path):
-    """Its name, the place of the table and a line of the title are others."""
     table = make_table(["City", "Sales", "Costs"], rows=6)
     other = make_table(["Bank", "Loans", "Deposits", "Offices"])
     moved = [[None, None, "Preliminary"], [], *([None, *row] for row in table)]
@@ -492,9 +470,6 @@ def test_a_file_that_cannot_be_read_is_said(tmp_path):
     assert "Not compared\n  2025.xlsx: " in render(comparison)
 
 
-# The form of clean tables
-
-
 @pytest.mark.parametrize(
     "rows",
     [
@@ -511,7 +486,6 @@ def test_the_header_of_a_clean_table(tmp_path, rows):
 
 
 def test_the_names_below_a_merged_title(tmp_path):
-    """The rest of a merged title is not another title."""
     rows = [
         ["City", "All homes", None, None, None, "Rate"],
         [None, "Rented", None, "Owned", None, None],
@@ -534,7 +508,6 @@ def test_the_names_below_a_merged_title(tmp_path):
 
 
 def test_a_line_of_the_title_in_another_column(tmp_path):
-    """It is a title because another title comes after it."""
     lines = [["Spending of 2023"], [None, None, "by State"], ["(In soles)"]]
     path = save(tmp_path / "a.xlsx", [*lines, *make_table(["City", "Sales", "Costs"])])
 
@@ -552,9 +525,6 @@ def test_a_group_of_columns_alone_in_its_row_is_not_a_title(tmp_path):
 
     assert form.titles == ["Spending of 2023"]
     assert form.columns[1].name == "Amounts › Sales"
-
-
-# The order
 
 
 def test_the_order_comes_from_the_dates(tmp_path):
@@ -642,9 +612,6 @@ def test_find_unit_phrase(text, expected):
     assert (found or "").removeprefix("En ") == (expected or "")
 
 
-# The command
-
-
 def test_the_example_of_the_guide(tmp_path):
     def make(regions):
         rows = make_banks(regions)
@@ -726,14 +693,11 @@ def test_json_has_every_column(tmp_path):
     assert data == as_data(compare_files(find_files([tmp_path])))
 
 
-# The content of the columns
-
 PLACES = "Lima Cusco Puno Tacna Ica Piura Junin Loreto".split()
 AREAS = "Sales Legal Press Plant Risk Labs Stock Audit".split()
 
 
 def make_columns(*columns, seed=1):
-    """Return a table from the name and the texts of each column. None is figures."""
     filled = [
         texts or [seed * 100 + 7 * number + row for row in range(len(PLACES))]
         for number, (_, texts) in enumerate(columns)
@@ -912,9 +876,6 @@ def test_a_repeated_name_is_not_sure_if_there_are_more_or_fewer(tmp_path):
     comparison, sheet = compare_columns(tmp_path, *after, before=before)
     assert len(sheet.find_doubtful(Doubt.REPEATED)) == 2
     assert "Same name as others: 2 columns" in render(comparison)
-
-
-# A title of a group that is new or is gone
 
 
 def pair_poverty(folder, before, after):

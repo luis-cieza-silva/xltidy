@@ -1,9 +1,4 @@
-"""Describe a workbook in a size that fits in the context of an agent.
-
-Each function returns plain data, ready for JSON. `render` turns the same data into
-text, so both outputs always say the same. The only numbers that the text leaves out are
-the ones marked as `left_out`, and `show_cells` marks them only if it is asked to.
-"""
+"""Describe a workbook in a size that fits in the context of an agent."""
 
 import json
 import re
@@ -29,39 +24,27 @@ from driftmend.hidden import HiddenBlock, find_hidden, join_consecutive
 from driftmend.similar_sheets import Change, Kind, compare_sheets, find_similar
 
 DEFAULT_CELL_LIMIT = 1_000
-# In characters, about 5,000 tokens. Many agents cut a longer output.
 _MAX_SIZE = 12_000
-# Rows shown from the top and the bottom of each sheet, from more to less detail.
-# The bottom is where notes, sources and totals usually are. The last number is how many
-# changes to show, if the sheet has the layout of another one.
 _SAMPLE_SIZES = [(10, 3, 40), (6, 2, 20), (4, 1, 10), (2, 0, 5), (0, 0, 0)]
 _MAX_SAMPLE_CELLS_PER_ROW = 8
 _MAX_SAMPLE_TEXT = 100
 _MAX_LISTED = 10
 _MAX_LISTED_IN_DETAIL = 100
 _MAX_EXAMPLES = 5
-# With fewer cells, the marks are shorter next to each one.
 _MIN_SHARED_MARKS = 3
-# In a shorter run of numbers, leaving out the middle saves nothing.
 _MIN_LONG_RUN = 4
 
-# "3", "-1", "sheet3" or "sheet-1".
 _SHEET_POSITION = re.compile(r"(?:sheet)?(-?\d+)", re.IGNORECASE)
 
 
-# The sheets with the layout of another one, by name: that one, and what changes.
 _Changes = dict[str, tuple[Sheet, list[Change]]]
 
 
 class RequestError(Exception):
-    """The sheet or range asked for does not exist. The message is for the user."""
+    pass
 
 
 def summarize(book: Book) -> dict:
-    """Describe every sheet, with a sample of its cells.
-
-    If a sheet has the layout of another one, show what changes and not a sample.
-    """
     changes = _find_changes(book)
     followers = Counter(base.name for base, _ in changes.values())
 
@@ -90,7 +73,6 @@ def summarize(book: Book) -> dict:
         if fits():
             break
     else:
-        # Too many sheets even without samples: leave only their names.
         summary["sheets"] = [
             {"name": sheet.name, "position": sheet.position} for sheet in book.sheets
         ]
@@ -100,8 +82,6 @@ def summarize(book: Book) -> dict:
         )
         return summary
 
-    # Use the space left first to show all that changes in the sheets where it is
-    # little, and then for longer samples of the others.
     most = _SAMPLE_SIZES[0][2]
     few = {name for name, (_, found) in changes.items() if len(found) <= most}
     whole = {sheet.name for sheet in book.sheets if sheet.name not in changes}
@@ -118,7 +98,6 @@ def summarize(book: Book) -> dict:
 
 
 def show_differences(book: Book, sheet_name: str | None = None) -> dict:
-    """Describe everything that changes in the sheets with the layout of another one."""
     changes = _find_changes(book)
     if not changes:
         raise RequestError(
@@ -161,9 +140,7 @@ def show_differences(book: Book, sheet_name: str | None = None) -> dict:
 
 
 def _fit_changes(result: dict, sheet: Sheet, changes: _Changes) -> dict:
-    """Describe the changes of a sheet that has too many, and where the rest are."""
     base, found = changes[sheet.name]
-    # The ranges are short, and they say where the table is.
     ranges = [change for change in found if change.kind is not Kind.VALUE]
     values = [change for change in found if change.kind is Kind.VALUE]
     used = sheet.used_range
@@ -182,7 +159,6 @@ def _fit_changes(result: dict, sheet: Sheet, changes: _Changes) -> dict:
     def measure(count: int, max_places: int | None) -> int:
         return len(render(result | {"sheets": [describe(count, max_places)]}))
 
-    # Do not cut a row in half: whoever goes on from the next one would not know it.
     ends = [
         len(ranges) + n
         for n in range(1, len(values))
@@ -198,7 +174,6 @@ def _fit_changes(result: dict, sheet: Sheet, changes: _Changes) -> dict:
 
 
 def list_sheets(book: Book) -> dict:
-    """Describe only how many sheets there are, and the basics of each one."""
     similar = find_similar(book.sheets)
     return {
         "file": book.name,
@@ -227,11 +202,6 @@ def show_cells(
     *,
     short_numbers: bool = False,
 ) -> dict:
-    """Describe one sheet, with all the cells in the range up to the limit.
-
-    Without a limit, the text has a maximum size too. With `short_numbers`, the text has
-    only the first and the last number of each long run in a row.
-    """
     sheet, notices = _find_sheet(book, sheet_name)
     if cell_range is None:
         block = sheet.used_range
@@ -272,12 +242,9 @@ def show_cells(
             )
         return result
 
-    # A row can have hundreds of numbers that are left out, so there only the size of
-    # the text matters.
     most = min(
         len(cells), limit or (len(cells) if short_numbers else DEFAULT_CELL_LIMIT)
     )
-    # Do not cut a row in half, unless it is the only one.
     ends = [n for n in range(1, most) if cells[n].row != cells[n - 1].row]
     if most == len(cells) or not ends or cells[most].row != cells[most - 1].row:
         ends.append(most)
@@ -288,7 +255,6 @@ def show_cells(
 
 
 def render(data: dict) -> str:
-    """Turn the data of the functions above into text."""
     if "count" in data:
         return _render_list(data)
     formats = _name_formats(data)
@@ -316,7 +282,6 @@ def render(data: dict) -> str:
         where = f" in {data['range']}" if data["range"] else ""
         lines += ["", f"Cells{where}:" if data["cells"] else f"No cells{where}."]
         if any("left_out" in cell for cell in data["cells"]):
-            # Agents say that they need the figures, and then read every one.
             lines.append(
                 "  (Long runs of numbers show only the first and the last one. A "
                 "script copies them, so you do not need to read them. To see them, add "
@@ -329,18 +294,12 @@ def render(data: dict) -> str:
 
 
 def _find_sheet(book: Book, wanted: str | None) -> tuple[Sheet, list[BookWarning]]:
-    """Find a sheet by its name or its position.
-
-    A name that looks like a position, such as "2005" or "Sheet1", wins. Return a
-    warning when the position would have given another sheet.
-    """
     names = ", ".join(repr(sheet.name) for sheet in book.sheets)
     if wanted is None:
         if len(book.sheets) == 1:
             return book.sheets[0], []
         raise RequestError(f"Use --sheet to choose one of these sheets: {names}.")
 
-    # Excel does not allow two names that differ only in capital letters.
     by_name = next(
         (s for s in book.sheets if s.name.casefold() == wanted.casefold()), None
     )
@@ -376,7 +335,6 @@ def _parse_range(text: str, sheet: Sheet) -> Range:
         raise RequestError(
             f"{text!r} is not a valid range. Use one such as A1:F40, B:D or 5:10."
         ) from error
-    # Whole columns or rows, such as B:D, have no limits on the other side.
     used = sheet.used_range or Range(1, 1, 1, 1)
     return Range(
         top or used.first_row,
@@ -416,10 +374,8 @@ def _describe(sheet: Sheet, max_listed: int = _MAX_LISTED) -> dict:
 
 
 def describe_print_area(sheet: Sheet) -> dict | None:
-    """Say what the sheet prints, and how much content is outside."""
     if not sheet.print_areas:
         return None
-    # Without the hidden cells, which are described on their own.
     outside = [
         position
         for position, cell in sheet.cells.items()
@@ -431,7 +387,6 @@ def describe_print_area(sheet: Sheet) -> dict | None:
         "ranges": [str(area) for area in sheet.print_areas],
         "cells_outside": len(outside),
         "first_outside": sheet.cells[min(outside)].coordinate if outside else None,
-        # The table goes on there if the area is old, as with newer years.
         "next_columns": _join_consecutive(
             sorted(_find_next_columns(sheet)), get_column_letter
         ),
@@ -458,7 +413,6 @@ def _describe_changes(
     max_places: int | None = None,
     max_text: int | None = None,
 ) -> dict:
-    """Describe what changes in a sheet, with all of it if there are no limits."""
     shown = changes[:max_changes]
     return _name_layout(base) | {
         "changes": {
@@ -473,7 +427,6 @@ def _describe_changes(
 
 
 def _describe_common(change: Change, max_text: int | None) -> dict:
-    """Describe what is the same in all the cells of a change."""
     if change.cell is None:
         return {}
     description = describe_cell(change.cell, max_text)
@@ -484,10 +437,6 @@ def _describe_common(change: Change, max_text: int | None) -> dict:
 
 
 def _find_next_columns(sheet: Sheet) -> set[int]:
-    """Return the visible columns with content right next to the print areas.
-
-    An empty column ends them: it often separates the table from the calculations.
-    """
     found = set()
     for area in sheet.print_areas:
         filled = {
@@ -507,19 +456,11 @@ def _find_next_columns(sheet: Sheet) -> set[int]:
 
 
 def find_visible_rows(sheet: Sheet) -> tuple[dict[int, list[Cell]], bool]:
-    """Return the rows that show the table, and whether they leave out some columns.
-
-    A row with only spaces looks empty, and would take the place of a note or a total.
-    So would the calculations far from the print area, if there is one. The notes below
-    it are often outside too, so only the columns of the area matter, and the ones right
-    next to it, because an old area can leave out the newest data.
-    """
     rows: dict[int, list[Cell]] = {}
     shown = [
         cell for _, cell in sorted(sheet.cells.items()) if not sheet.is_hidden(cell)
     ]
     next_columns = _find_next_columns(sheet)
-    # The print area can be somewhere else, by mistake.
     printed = [
         cell
         for cell in shown
@@ -537,7 +478,6 @@ def find_visible_rows(sheet: Sheet) -> tuple[dict[int, list[Cell]], bool]:
 
 
 def _sample(sheet: Sheet, head: int, tail: int) -> dict:
-    """Return the first and last visible rows of a sheet."""
     rows, is_partial = find_visible_rows(sheet)
     if not rows:
         return {}
@@ -558,7 +498,6 @@ def _sample(sheet: Sheet, head: int, tail: int) -> dict:
             "visible_rows": len(rows),
             "only_print_columns": is_partial,
             "cells": cells,
-            # How many cells are left out of each row.
             "cells_left_out": skipped,
         }
     }
@@ -592,15 +531,9 @@ def describe_cell(cell: Cell, max_text: int | None = None) -> dict:
 
 
 def _leave_out_numbers(cells: list[dict]) -> None:
-    """Mark the numbers between the first and the last one of each long run in a row.
-
-    Everything that says something about the table ends a run: a text, a period, an
-    empty cell, or another format or mark.
-    """
     run: list[dict] = []
     last = None
     for cell in [*cells, None]:
-        # Where it is, and what the cells of a run have in common.
         this = None
         if cell and cell["type"] == CellType.NUMBER and not is_period(cell["value"]):
             marks = {k: v for k, v in cell.items() if k not in ("cell", "value")}
@@ -628,7 +561,6 @@ def _plain_value(value):
 def _group_warnings(
     warnings: list[BookWarning], only: Sheet | None = None
 ) -> list[dict]:
-    """Join equal warnings from several sheets."""
     groups: dict[str, dict] = {}
     for warning in warnings:
         if only and warning.sheet not in (None, only.name):
@@ -638,7 +570,6 @@ def _group_warnings(
             group.setdefault("sheets", []).append(warning.sheet)
         if warning.cells:
             group["cells"] = group.get("cells", 0) + len(warning.cells)
-            # From the first sheet, to say where to look.
             group.setdefault("examples", list(warning.cells))
     for group in groups.values():
         if "sheets" in group:
@@ -659,7 +590,6 @@ def _some(items: Iterable[str], limit: int | None) -> dict:
 
 
 def _join_consecutive(numbers: set[int], name) -> list[str]:
-    """Turn {1, 2, 3, 7} into ["1:3", "7"]."""
     return [
         name(first) if first == last else f"{name(first)}:{name(last)}"
         for first, last in join_consecutive(numbers)
@@ -667,7 +597,6 @@ def _join_consecutive(numbers: set[int], name) -> list[str]:
 
 
 def _name_formats(data: dict) -> dict[str, str]:
-    """Give each number format a short name, because they repeat in many cells."""
     cells = list(data.get("cells", []))
     for sheet in data["sheets"]:
         cells += sheet.get("sample", {}).get("cells", [])
@@ -733,7 +662,6 @@ def _render_sheet(sheet: dict, formats: dict[str, str]) -> list[str]:
             lines.append(f"  ... {hidden['left_out']:,} more hidden blocks")
     if count := sheet.get("sheets_with_this_layout"):
         others = "1 more sheet has" if count == 1 else f"{count} more sheets have"
-        # Agents say that they need the figures too, and then read every sheet.
         lines.append(
             f"  {others} this layout. Read whole only this one: a script copies the "
             "figures of the others, so you do not need to read them."
@@ -769,7 +697,6 @@ def _render_changes(sheet: dict, formats: dict[str, str]) -> list[str]:
         where, kind = _listed(change["cells"]), change["change"]
         if kind == Kind.VALUE:
             text = _render_cell(change | {"cell": where}, formats)
-            # One line for each row, as in the cells of a sheet.
             if row and row == _find_row(change["cells"]["shown"][0]):
                 lines[-1] += f" | {text}"
                 continue
@@ -805,12 +732,10 @@ def _count_changes(count: int) -> str:
 
 
 def _find_row(place: str) -> int:
-    """Return 9 for "B9" or "B9:T35"."""
     return int(place.split(":")[0].lstrip(ascii_uppercase))
 
 
 def _find_column(coordinate: str) -> int:
-    """Return 2 for "B9"."""
     return column_index_from_string(coordinate.rstrip(digits))
 
 
@@ -830,13 +755,11 @@ def _render_rows(
 
 
 def _render_row(row: list[dict], formats: dict[str, str]) -> list[str]:
-    """Write each cell with its marks, or once at the end if many cells share them."""
     runs: list[tuple[list[str], list[dict]]] = []
     for cell in row:
         marks = _name_marks(cell, formats)
         if runs and marks == runs[-1][0]:
             run = runs[-1][1]
-            # A range must not cover a cell that is not here, such as a hidden one.
             if _find_column(cell["cell"]) == _find_column(run[-1]["cell"]) + 1:
                 run.append(cell)
                 continue
@@ -894,5 +817,4 @@ def _listed(items: dict) -> str:
 
 
 def _quote(text: str) -> str:
-    """Quote a text and escape its line breaks, so it stays in one line."""
     return json.dumps(text, ensure_ascii=False)

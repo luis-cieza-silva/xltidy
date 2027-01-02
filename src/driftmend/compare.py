@@ -1,8 +1,4 @@
-"""Compare the form of many Excel files, to know which are read in the same way.
-
-The columns are found by their name and not by their letter. So a table that moved is
-one change, and not hundreds of cells that are not the same.
-"""
+"""Compare the form of many Excel files, to know which are read in the same way."""
 
 import re
 from collections import Counter
@@ -26,14 +22,13 @@ from driftmend.form import (
 from driftmend.read import read_book
 
 EXTENSIONS = frozenset({".xls", ".xlsx", ".xlsm", ".xlsb", ".ods"})
-# Two names of a column are the same one, written in another way.
+# Above this likeness, it is the same name written in another way.
 _SAME_NAME = 0.6
-# With less than this in common, the sheets are of other reports.
+# Below this, the sheets are of other reports.
 _SAME_REPORT = 0.3
-# With fewer different texts, two columns can have the same ones by chance.
+# With fewer texts, two columns can match by chance.
 _ENOUGH_TEXTS = 4
-# Two columns with this part of their texts in common have the same content. Below the
-# second one, they have other content.
+# Same content from the first one up, other content below the second.
 _SAME_TEXTS = 0.8
 _OTHER_TEXTS = 0.3
 _PERCENT = re.compile(r"(?i)%|per ?cent|por ?cient|porcent")
@@ -44,12 +39,10 @@ class File:
     name: str
     type: str = ""
     forms: list[Form] = field(default_factory=list)
-    # Why it was not compared.
     problem: str | None = None
 
     @property
     def notes(self) -> list[tuple[str, str]]:
-        """Return the sheets that could not be compared well, with the reason."""
         notes = []
         for form in self.forms:
             if not form.is_table:
@@ -76,7 +69,6 @@ class File:
 
     @property
     def is_partial(self) -> bool:
-        """Tell whether a table was not compared whole."""
         return any(
             form.is_table and (form.has_more_tables or not form.has_header)
             for form in self.forms
@@ -84,8 +76,6 @@ class File:
 
 
 class Doubt(StrEnum):
-    """Why two columns are perhaps not the same one."""
-
     OTHER_PERIOD = "The name has another period"
     OTHER_NAME = "The name is another one, and the content does not say if it is it"
     OTHER_WORDS = (
@@ -98,8 +88,6 @@ class Doubt(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class Shared:
-    """How many texts two columns have in common, of those of the one with more."""
-
     count: int
     total: int
 
@@ -114,7 +102,7 @@ class Pair:
     after: Column
     # None if it is surely the same column.
     doubt: Doubt | None = None
-    # None if one of them does not have enough texts to compare.
+    # None if there are too few texts to compare.
     texts: Shared | None = None
 
     @property
@@ -128,21 +116,15 @@ class Pair:
 
 @dataclass(slots=True)
 class SheetChange:
-    """What is not the same in a sheet. Without changes, only the notes."""
-
     before: Form
     after: Form
-    # Every column that is in both files, from left to right.
     pairs: list[Pair] = field(default_factory=list)
     new: list[Column] = field(default_factory=list)
     gone: list[Column] = field(default_factory=list)
-    # In both, with another name.
     renamed: list[Pair] = field(default_factory=list)
-    # The name changes only in capital letters, accents, punctuation, spaces or
-    # footnotes.
+    # Only case, accents, punctuation, spaces or footnotes.
     restyled: list[Pair] = field(default_factory=list)
-    # The columns that are gone and the new ones with their same texts. Which one takes
-    # its place, if any, is not sure.
+    # A gone column and the new ones with its texts.
     candidates: list[tuple[Column, list[Column]]] = field(default_factory=list)
     is_other_report: bool = False
     new_rows: list[str] = field(default_factory=list)
@@ -150,7 +132,6 @@ class SheetChange:
 
     @property
     def refilled(self) -> list[Pair]:
-        """Return the columns with the same name and other texts."""
         return [
             pair
             for pair in self.find_doubtful(Doubt.OTHER_TEXTS)
@@ -166,7 +147,6 @@ class SheetChange:
 
     @property
     def whole_move(self) -> int:
-        """How many columns the whole table moved, or 0 if it did not move whole."""
         offsets = {pair.offset for pair in self.pairs}
         if self.new or self.gone or len(offsets) != 1:
             return 0
@@ -174,7 +154,6 @@ class SheetChange:
 
     @property
     def damaged(self) -> dict[tuple[int, int], str]:
-        """Return the texts with damaged letters that were not there before."""
         known = set(self.before.damaged.values())
         return {
             place: text
@@ -193,7 +172,6 @@ class SheetChange:
 
     @property
     def has_other_rows(self) -> bool:
-        """Tell whether the header or the data start in another row."""
         if not self.before.is_table or not self.after.is_table:
             return False
         starts = [
@@ -208,7 +186,6 @@ class SheetChange:
 
     @property
     def is_other_form(self) -> bool:
-        """Tell whether the code that reads one file has to change for the other."""
         return (
             self.moves_columns
             or bool(self.renamed)
@@ -226,10 +203,6 @@ class SheetChange:
         )
 
     def find_misread(self) -> list[tuple[Column, Column]]:
-        """Return the letters that now have another column, with both of them.
-
-        A script that reads them by letter takes other figures, without an error.
-        """
         now = {column.index: column for column in self.after.columns}
         same = {pair.before.index: pair.after.index for pair in self.pairs}
         return [
@@ -255,7 +228,6 @@ class FileChange:
 
     @property
     def likeness(self) -> float:
-        """Return the part of the columns that is in both files, with the same name."""
         alone = [*self.new_sheets, *self.gone_sheets]
         total = sum(len(form.columns) for form in alone)
         same = 0
@@ -266,7 +238,6 @@ class FileChange:
 
     @property
     def has_other_order(self) -> bool:
-        """Tell whether the sheets that are in both files are in another order."""
         places = [self.after.forms.index(sheet.after) for sheet in self.sheets]
         return places != sorted(places)
 
@@ -293,15 +264,10 @@ class FileChange:
 
 @dataclass(slots=True)
 class Comparison:
-    # In the order in which they were compared.
     files: list[File]
-    # The files that are read in the same way, together.
     groups: list[list[File]]
-    # Each file with the one before.
     changes: list[FileChange]
-    # The files that were not compared, with the reason.
     problems: list[File]
-    # The order comes from the dates, and not only from the names.
     is_by_date: bool
 
     @property
@@ -310,7 +276,6 @@ class Comparison:
 
 
 def find_files(paths: Iterable[Path]) -> list[Path]:
-    """Return the Excel files, with those inside each folder."""
     found = []
     for path in paths:
         inside = sorted(path.iterdir()) if path.is_dir() else [path]
@@ -347,16 +312,11 @@ def compare_files(paths: Sequence[Path]) -> Comparison:
 
 
 def compare_pair(before: Path, after: Path) -> FileChange:
-    """Compare two files in this order. One that cannot be read has its problem."""
     files = [read_file(path, path.name) for path in (before, after)]
     return compare_two(*files)
 
 
 def _group(files: list[File], changes: list[FileChange]) -> list[list[File]]:
-    """Put together the files with the same form, also if others are between them.
-
-    It uses the same rule as the changes, so they never say the opposite.
-    """
     if not files:
         return []
     current = [files[0]]
@@ -372,7 +332,6 @@ def _group(files: list[File], changes: list[FileChange]) -> list[list[File]]:
 
 
 def _is_same(before: File, after: File) -> bool:
-    # Without the same names in the same places, there is no need to compare more.
     places = [
         [[(column.index, column.key) for column in form.columns] for form in file.forms]
         for file in (before, after)
@@ -381,7 +340,6 @@ def _is_same(before: File, after: File) -> bool:
 
 
 def read_file(path: Path, name: str) -> File:
-    """Read the form of its sheets. If it cannot be read, it has its problem."""
     try:
         book = read_book(path)
     except (ReadError, OSError) as error:
@@ -396,7 +354,6 @@ def read_file(path: Path, name: str) -> File:
 
 
 def _find_date(stem: str, file: File) -> tuple[int, int] | None:
-    """Return the year and the month of a file: from its name, and then its titles."""
     named = find_latest_year_month(stem.replace("_", " "))
     if named and named[1]:
         return named
@@ -404,14 +361,12 @@ def _find_date(stem: str, file: File) -> tuple[int, int] | None:
     texts += [n for form in file.forms for c in form.columns for n in c.names[:1]]
     dates = [date for text in texts if (date := find_latest_year_month(text))]
     if named:
-        # A title can also name other years, so the name of the file decides.
         months = [month for year, month in dates if year == named[0]]
         return named[0], max(months, default=0)
     return max(dates, default=None)
 
 
 def _split(name: str) -> list[tuple[int, str]]:
-    """Return a key to put "file 2" before "file 10"."""
     parts = re.split(r"(\d+)", name.casefold())
     return [(int(part), "") if part.isdigit() else (-1, part) for part in parts]
 
@@ -428,14 +383,12 @@ def compare_two(before: File, after: File) -> FileChange:
 def _pair_sheets(
     before: list[Form], after: list[Form]
 ) -> tuple[list[tuple[Form, Form]], list[Form], list[Form]]:
-    """Find the same sheet in both files, by what it has. Its name can change."""
     if len(before) == len(after) == 1:
         return [(before[0], after[0])], [], []
     options = [
         (_score(a, b), i, j) for i, a in enumerate(before) for j, b in enumerate(after)
     ]
     found: dict[int, int] = {}
-    # The most alike first, and those in the same place if they are equally so.
     for score, i, j in sorted(options, key=lambda o: (-o[0], abs(o[1] - o[2]), o[1:])):
         if score >= _SAME_REPORT and i not in found and j not in found.values():
             found[i] = j
@@ -446,7 +399,6 @@ def _pair_sheets(
 
 
 def _score(a: Form, b: Form) -> float:
-    """Tell how many texts are in both sheets, wherever they are."""
     has_same_name = simplify(a.sheet) == simplify(b.sheet)
     return count_shared(a.words, b.words) * 0.85 + has_same_name * 0.15
 
@@ -461,18 +413,15 @@ def compare_forms(before: Form, after: Form) -> SheetChange:
     paired_after = {pair.after.index for pair in pairs}
     gone = [c for c in before.columns if c.index not in paired_before]
     new = [c for c in after.columns if c.index not in paired_after]
-    # A column that goes to the other side of others is not new.
     for column in list(gone):
         same = [c for c in new if c.exact_key == column.exact_key and c.names]
         same = same or [c for c in new if c.key == column.key and c.names]
         if same:
-            # The same name can be in several columns: the one in its place is it.
             found = next((c for c in same if c.index == column.index), same[0])
             pairs.append(Pair(column, found))
             gone.remove(column)
             new.remove(found)
     pairs += _pair_by_texts(before, after, gone, new)
-    # One of them can have more columns, such as the periods of before.
     total = min(len(before.columns), len(after.columns))
     if len(pairs) < total * _SAME_REPORT:
         change.is_other_report = True
@@ -480,7 +429,6 @@ def compare_forms(before: Form, after: Form) -> SheetChange:
     pairs = _judge(pairs, before, after)
     change.pairs = sorted(pairs, key=lambda pair: pair.after.index)
     change.new, change.gone = new, gone
-    # A new column can also be in a pair that is not sure.
     others = [
         *new,
         *(p.after for p in pairs if p.before.key != p.after.key and not p.is_sure),
@@ -506,7 +454,6 @@ def compare_forms(before: Form, after: Form) -> SheetChange:
 
 
 def _is_replaced(pair: Pair, before: Form, after: Form) -> bool:
-    """Tell whether another column took the place: other name and other texts."""
     if pair.before.key == pair.after.key:
         return False
     texts = _compare_texts(pair, before, after)
@@ -520,7 +467,6 @@ def _is_replaced(pair: Pair, before: Form, after: Form) -> bool:
 def _pair_by_texts(
     before: Form, after: Form, gone: list[Column], new: list[Column]
 ) -> list[Pair]:
-    """Pair, and take out of both lists, the columns that moved with a shorter name."""
     pairs = []
     for column in list(gone):
         same = _find_same_texts(column, new, before, after)
@@ -551,7 +497,6 @@ def _compare_texts(pair: Pair, before: Form, after: Form) -> Shared | None:
 
 
 def _judge(pairs: list[Pair], before: Form, after: Form) -> list[Pair]:
-    """Say if the columns of each pair are surely the same one, and if not, why."""
     known = {column.key for column in before.columns}
     others = [column for column in after.columns if column.key not in known]
     counts = [
@@ -566,7 +511,7 @@ def _judge(pairs: list[Pair], before: Form, after: Form) -> list[Pair]:
             doubt = Doubt.OTHER_TEXTS
         elif _join(pair.before.key) != _join(pair.after.key):
             if _has_another_title(pair, before, after):
-                pass  # The name of the column is the same one.
+                pass
             elif not texts or texts.part < _SAME_TEXTS:
                 doubt = Doubt.OTHER_NAME
             elif not _is_short_form(pair.before, pair.after):
@@ -582,15 +527,10 @@ def _judge(pairs: list[Pair], before: Form, after: Form) -> list[Pair]:
 
 
 def _join(key: str) -> str:
-    """Take out the spaces, because a name can be cut in any place: "His- panic"."""
     return key.replace(" ", "")
 
 
 def _is_short_form(a: Column, b: Column) -> bool:
-    """Tell whether a name is the other one with shorter words: "Dept.", "Department".
-
-    With other words it can be another thing: "Dept. of destination".
-    """
     names = [a.exact_key.split(), b.exact_key.split()]
     return (
         bool(names[0])
@@ -603,17 +543,11 @@ def _is_short_form(a: Column, b: Column) -> bool:
 
 
 def _is_short_word(short: str, long: str) -> bool:
-    """Tell whether the letters of a word are in the other one, in the same order."""
     letters = iter(long)
     return short[0] == long[0] and all(letter in letters for letter in short)
 
 
 def _has_another_title(pair: Pair, before: Form, after: Form) -> bool:
-    """Tell whether a title of a group is new or is gone, and the name is the same.
-
-    "Poverty Percent" and "All Ages › Poverty Percent" are the same column if no other
-    one has that name. A title that says a unit can change what the figures are.
-    """
     short, long = sorted(
         (tuple(map(simplify_exactly, c.names)) for c in (pair.before, pair.after)),
         key=len,
@@ -632,16 +566,13 @@ def _has_another_title(pair: Pair, before: Form, after: Form) -> bool:
 
 
 def _write(column: Column) -> str:
-    """Return the name with its capital letters, but not how its lines are divided."""
     text = " ".join(column.names)
     if "#" in hide_periods(text):
-        # Which period it is changes every time.
         return ""
     return text
 
 
 def _align(before: list[Column], after: list[Column]) -> list[Pair]:
-    """Pair the columns with the same name, and then those with a similar one."""
     if _have_other_periods(before, after):
         keys = [[column.exact_key for column in columns] for columns in (before, after)]
     else:
@@ -654,7 +585,6 @@ def _align(before: list[Column], after: list[Column]) -> list[Pair]:
         if kind == "equal":
             pairs += map(Pair, some, others)
         elif kind == "replace":
-            # A name that is in another place of the other file is a column that moved.
             some = [
                 c
                 for c, key in zip(some, keys[0][i:end_i], strict=True)
@@ -670,10 +600,6 @@ def _align(before: list[Column], after: list[Column]) -> list[Pair]:
 
 
 def _have_other_periods(before: list[Column], after: list[Column]) -> bool:
-    """Tell whether a period is new, is gone or is in another order.
-
-    A table that has the last five years, each time others, is always the same form.
-    """
     periods = [
         [column.exact_key for column in columns if column.key != column.exact_key]
         for columns in (before, after)
@@ -686,10 +612,6 @@ def _have_other_periods(before: list[Column], after: list[Column]) -> bool:
 
 
 def _align_similar(before: list[Column], after: list[Column]) -> list[Pair]:
-    """Pair the columns whose names are most alike, and those left between them.
-
-    If as many are left in both files, in the same place, they have another name.
-    """
     similar = _find_most_similar(before, after)
     places = [(-1, -1)]
     places += [(before.index(p.before), after.index(p.after)) for p in similar]
@@ -703,9 +625,7 @@ def _align_similar(before: list[Column], after: list[Column]) -> list[Pair]:
 
 
 def _find_most_similar(before: list[Column], after: list[Column]) -> list[Pair]:
-    """Return the pairs with the most alike names, without crossing them."""
     width = len(after) + 1
-    # The best score with the first columns of each list, and the pairs that give it.
     best: list[tuple[float, tuple]] = [(0.0, ())] * width
     for some in before:
         row: list[tuple[float, tuple]] = [(0.0, ())]
@@ -724,15 +644,12 @@ def _find_most_similar(before: list[Column], after: list[Column]) -> list[Pair]:
 
 
 def _measure_likeness(a: Column, b: Column) -> float:
-    """Compare two names, from 0 to 1. Below _SAME_NAME, they are other columns."""
     if not a.names or not b.names:
         return 0.0
     if not a.group or not b.group:
         return count_shared(a.key.split(), b.key.split())
     if simplify(a.names[-1]) != simplify(b.names[-1]):
-        # "Amount" and "Number" of the same thing are two columns.
         return 0.0
-    # "Taxes › Real estate" and "Taxes › Other" share the start, and are not the same.
     nearest = count_shared(*(simplify(column.group[-1]).split() for column in (a, b)))
     if nearest < _SAME_NAME:
         return 0.0

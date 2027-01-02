@@ -1,5 +1,3 @@
-"""What a person reads about each thing to review."""
-
 import pytest
 
 from driftmend.book import (
@@ -85,7 +83,6 @@ def test_what_excel_shows(number_format, value, shown):
 
 
 def test_every_kind_of_warning_is_explained():
-    """A new kind needs its words here, or people get the text for agents."""
     explained = set(WarningKind) - {WarningKind.OTHER, WarningKind.HIDDEN}
     for kind in explained:
         book = make_book(make_sheet(TABLE), warnings=warn(kind, "Data", cells=["B4"]))

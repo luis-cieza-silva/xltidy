@@ -12,17 +12,12 @@ import tempfile
 
 from driftmend._process import exchange
 
-# What Python needs to start and to find the temporary folder.
 _ENVIRONMENT = ("SYSTEMROOT", "TMPDIR", "TEMP", "TMP")
 
 
 def run_locally(
     program: str, request: bytes, timeout: float, folder: str | None = None
 ) -> tuple[bytes, str]:
-    """Run Python code that reads the request from its input, and return its output.
-
-    Without a folder, it runs in an empty one.
-    """
     # The same places to import from, but never the current folder.
     path = [entry for entry in sys.path if os.path.isabs(entry)]
     code = f"import sys\nsys.path[:] = {path!r}\n{program}"
@@ -35,14 +30,12 @@ def run_locally(
             stderr=subprocess.PIPE,
             env=environment,
             cwd=folder or empty,
-            # Its own group, to stop also what the program starts.
             start_new_session=True,
         )
 
         try:
             return exchange(process, request, timeout, lambda: _stop(process))
         finally:
-            # Also when the user presses Ctrl+C.
             _stop(process)
             process.wait()
 
@@ -50,9 +43,8 @@ def run_locally(
 def _stop(process: subprocess.Popen) -> None:
     if hasattr(os, "killpg"):
         try:
-            # The group can still have processes after the first one ends.
             os.killpg(process.pid, signal.SIGKILL)
         except (ProcessLookupError, PermissionError):
-            pass  # Nothing is left.
+            pass
     else:
         process.kill()

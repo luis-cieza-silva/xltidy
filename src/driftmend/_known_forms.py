@@ -13,13 +13,11 @@ import pandas as pd
 
 FORMS = []
 
-# The names are always near the start of the sheet.
 _TOP = 60
 _found = {}
 
 
 def read_known(io, sheet_name=0, *, header=0, **options):
-    """Do the same as pandas.read_excel, with the names and the places of before."""
     found = _find_form(io, sheet_name)
     if found is None:
         return pd.read_excel(io, sheet_name=sheet_name, header=header, **options)
@@ -28,7 +26,6 @@ def read_known(io, sheet_name=0, *, header=0, **options):
 
 
 def _find_form(path, sheet_name):
-    """Return the form of a file and its sheet, or None if it is read as it is."""
     if not isinstance(path, str | os.PathLike) or not isinstance(sheet_name, str | int):
         return None
     info = os.stat(path)
@@ -59,7 +56,6 @@ def _look_for_form(path, sheet_name):
 
 
 def _hide_year(value):
-    """Leave out what is another one in each file."""
     return re.sub(r"(19|20)\d\d", "#", str(value))
 
 
@@ -100,7 +96,6 @@ def _read_as_before(path, sheet, header, options, form):
 
 
 def _write_names(table, form, skipped, names_row):
-    """Write all the names of the header as they were before."""
     if names_row is not None:
         names, seen = list(table.columns), {}
         for row, column, name in form["names"]:
@@ -118,7 +113,6 @@ def _write_names(table, form, skipped, names_row):
     for row, column, name in form["names"]:
         if 0 <= row - skipped < len(table) and column < table.shape[1]:
             if table[column].dtype != object:
-                # A column of figures does not take a name.
                 table[column] = table[column].astype(object)
             table.iat[row - skipped, column] = name
     return table
@@ -132,7 +126,6 @@ def _rename(names, renamed):
 
 
 def _rename_cells(table, renamed, first_row):
-    """Do the same when the names are in the first rows of the table."""
     for column, new, old in renamed:
         if column < table.shape[1]:
             for row in range(min(first_row, len(table))):
@@ -151,7 +144,6 @@ def _move_rows(table, more):
 
 
 def _move_columns(table, columns, has_names):
-    """Put each column where it was. One that is gone leaves an empty one."""
     order = [c for c in columns if c is None or c < table.shape[1]]
     order += [c for c in range(table.shape[1]) if c not in order]
     parts = [

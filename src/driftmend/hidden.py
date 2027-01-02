@@ -1,8 +1,4 @@
-"""Describe the content that Excel hides, and tell whether it looks useful.
-
-Reports often hide earlier periods of the same table, only to print less. They also
-hide auxiliary calculations. Nothing here decides: it gives a hint to whoever does.
-"""
+"""Describe the content that Excel hides, and tell whether it looks useful."""
 
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
@@ -14,20 +10,16 @@ from driftmend.book import CellType, Sheet, Visibility
 
 Position = tuple[int, int]
 
-# A hidden block continues the table if most of its numbers are in the same rows (or
-# columns) as those of the visible line next to it, and in at least half of them.
+# A hidden block goes on with the table if its numbers line up with the next line.
 _MIN_INSIDE = 0.8
 _MIN_COVERED = 0.5
 
 
 @dataclass(frozen=True, slots=True)
 class HiddenBlock:
-    # "the whole sheet", "columns B:F" or "row 7".
     where: str
     cells: int
-    # The first cell with content, such as "B4".
     first: str
-    # It is next to the visible table, with its numbers in the same places.
     looks_like_table: bool = False
 
     def describe(self) -> str:
@@ -38,7 +30,6 @@ class HiddenBlock:
 
 
 def find_hidden(sheet: Sheet) -> list[HiddenBlock]:
-    """Return the hidden blocks with content."""
     is_hidden_sheet = sheet.visibility is not Visibility.VISIBLE
     positions = {
         position
@@ -52,7 +43,6 @@ def find_hidden(sheet: Sheet) -> list[HiddenBlock]:
         first = _name(*min(positions))
         return [HiddenBlock("the whole sheet", len(positions), first)]
 
-    # A cell in a hidden row and a hidden column counts only with the column.
     in_columns = {p for p in positions if p[1] in sheet.hidden_columns}
     in_rows = {(column, row) for row, column in positions - in_columns}
     numbers = [p for p, cell in sheet.cells.items() if cell.type is CellType.NUMBER]
@@ -77,7 +67,6 @@ def _name(row: int, column: int) -> str:
 
 
 def _group(positions: Iterable[Position]) -> dict[int, set[int]]:
-    """Return the places of each line, which is the second number of a position."""
     lines: dict[int, set[int]] = {}
     for place, line in positions:
         lines.setdefault(line, set()).add(place)
@@ -91,14 +80,12 @@ def _find_blocks(
     kind: str,
     name: Callable[[int], str],
 ) -> list[HiddenBlock]:
-    """Group consecutive hidden lines, which are all rows or all columns."""
     blocks = []
     for first, last in join_consecutive(hidden):
         lines = range(first, last + 1)
         places = [(place, line) for line in lines for place in content.get(line, ())]
         if not places:
             continue
-        # The numbers of all the lines together: the oldest years can have fewer.
         inside = set().union(*(numbers.get(line, ()) for line in lines))
         continues = any(
             _is_like(inside, numbers.get(line, set())) for line in (first - 1, last + 1)
@@ -120,7 +107,6 @@ def _is_like(block: set[int], line: set[int]) -> bool:
 
 
 def join_consecutive(numbers: Iterable[int]) -> list[tuple[int, int]]:
-    """Turn {1, 2, 3, 7} into [(1, 3), (7, 7)]."""
     groups: list[tuple[int, int]] = []
     for number in sorted(numbers):
         if groups and number == groups[-1][1] + 1:

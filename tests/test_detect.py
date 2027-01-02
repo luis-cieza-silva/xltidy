@@ -95,7 +95,6 @@ def test_encodings(tmp_path, encoding):
 def test_text_sample_that_ends_inside_a_character(tmp_path):
     content = b"a" * 65_535 + "ñ".encode() + b"\x81"
 
-    # The last byte is not valid text, but it is after the sample.
     assert detect(tmp_path, content) is FileType.TEXT
 
 

@@ -20,7 +20,6 @@ from driftmend._units import find_scale, find_unit_scale
         ("Milhões de reais", 10**6),
         ("Miles de millones de pesos", 10**9),
         ("US$ billion", 10**9),
-        # A distance, a rate, a name, and texts that say nothing or two things.
         ("Miles", None),
         ("miles per hour", None),
         ("Distance in miles", None),

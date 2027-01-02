@@ -9,14 +9,11 @@ from driftmend.book import CellType, ReadError, Visibility
 from driftmend.xls import read_xls
 from driftmend.xlsx import read_xlsx
 
-# How a formula with empty text, or never calculated, is saved.
 EMPTY_RESULT = struct.pack("<Q", 0xFFFF000000000003)
 
 
 @pytest.fixture
 def write(tmp_path):
-    """Return a function that builds a workbook and reads it with our reader."""
-
     def _write(build, edit=lambda content: content):
         path = tmp_path / "report.xls"
         workbook = xlwt.Workbook()
@@ -83,7 +80,6 @@ def test_gives_the_same_result_as_xlsx(tmp_path, write, date_1904):
 
     assert xls.sheets == xlsx.sheets
     assert values(xls.sheets[0])["B17"] == (timedelta(hours=30), CellType.DATE)
-    # XlsxWriter also asks for a recalculation, which .xls cannot say.
     assert xls.warnings == xlsx.warnings[:1]
     assert "not possible dates" in xls.warnings[0].message
     assert xls.warnings[0].cells == ("B18",)
@@ -122,7 +118,6 @@ def test_sheets_that_xlrd_skips_are_listed(write, kind, is_chart, warnings):
             workbook.add_sheet(name).write(0, 0, name)
 
     def change_kind(content):
-        # In the list of sheets, the kind goes just before the name.
         name = b"\x07\x00Special"
         assert content.count(b"\x00" + name) == 1
         return content.replace(b"\x00" + name, bytes([kind]) + name)

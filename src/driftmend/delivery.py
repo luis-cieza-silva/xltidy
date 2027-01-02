@@ -1,8 +1,4 @@
-"""Deliver the table of a script only if it can be trusted, and leave a record of why.
-
-It joins `check` with what is kept in the state: the last good file of each form, to
-know what changed, and an example of each one, to know if the script still reads it.
-"""
+"""Deliver the table of a script only if it can be trusted."""
 
 import csv
 import hashlib
@@ -39,12 +35,12 @@ from driftmend.repair import (
 from driftmend.run_view import render
 from driftmend.state import KnownForm, State, write_whole
 
-# Two figures are the same if only the last digits are not, as after another sum.
+# Another sum can change the last digits.
 _TOLERANCE = 1e-9
 
 
 class StateError(Exception):
-    """What was asked cannot be done. The message is meant for the user."""
+    pass
 
 
 def run_script(
@@ -59,13 +55,6 @@ def run_script(
     folder: Path | None = None,
     timeout: float = TIMEOUT,
 ) -> Run:
-    """Write the table of a file in `out`, or leave `out` as it was and say why.
-
-    Without `out`, the table is checked in the same way and no file is written.
-    It never changes the file. It changes the script only with `fix`, if all that
-    changed is clear, and after testing the repair with a file of each form of before.
-    `folder` is where what the script imports is, if it is not next to it.
-    """
     if out:
         _find_out_problem(out)
     state = State(script, root)
@@ -91,7 +80,6 @@ def run_script(
 
 
 def accept(script: Path, *, root: Path | None = None) -> Run:
-    """Deliver the table that was stopped, and take its file as a good one."""
     state = State(script, root)
     pending = state.get_pending()
     if pending is None:
@@ -141,7 +129,6 @@ def accept(script: Path, *, root: Path | None = None) -> Run:
 
 
 def confirm(script: Path, *, root: Path | None = None, timeout: float = TIMEOUT) -> Run:
-    """Repair the script with what the last run was not sure of, and a person is."""
     state = State(script, root)
     pending = state.get_pending()
     guesses = (
@@ -170,7 +157,6 @@ def confirm(script: Path, *, root: Path | None = None, timeout: float = TIMEOUT)
 
 
 def undo(script: Path, *, root: Path | None = None) -> Run:
-    """Put back the script that was there before the last repair."""
     state = State(script, root)
     version = state.get_last_version()
     if version is None:
@@ -192,7 +178,6 @@ def undo(script: Path, *, root: Path | None = None) -> Run:
             write_whole(path, version.files[name].read_bytes())
         else:
             path.unlink()
-    # The script does not read that form any more.
     state.remove_form(version.data["form"])
     state.clear_pending()
     state.mark_undone(version)
@@ -266,7 +251,6 @@ class _Runner:
         if is_good:
             self._keep(file, table, near if is_same else None)
         else:
-            # Nobody reviewed it, so the next files are not compared with it.
             run.outcome = Outcome.WITH_DOUBTS
         _deliver(run, table)
         self._state.clear_pending()
@@ -292,13 +276,11 @@ class _Runner:
         near: KnownForm | None,
         review: Review,
     ) -> list[Guess]:
-        """Return what a person has to confirm so that the script can be repaired."""
         if run.broken or near is None or review.check.verdict is not Verdict.AFFECTED:
             return []
         try:
             near, review = self._find_base(file, forms, near, review)
             if review.guesses:
-                # Do not ask for what cannot be repaired, whatever the answer is.
                 change = settle(review.change, review.guesses)
                 write_repair(self._script, near.last.file, file, change, review.used)
         except NotRepairable:
@@ -313,10 +295,8 @@ class _Runner:
         review: Review,
         confirmed: Sequence[Guess] = (),
     ) -> tuple[KnownForm | None, Review]:
-        """Return the form that a repair starts from, and what changed since it."""
         known = read_forms(self._script.resolve())
         if known and near:
-            # A form that was added is read as another one, so it cannot be the base.
             plain = [f for f in forms if reads_as_it_is(f.last.file, known)]
             base, _ = _find_nearest(plain, file)
             if base is None:
@@ -335,10 +315,6 @@ class _Runner:
         review: Review,
         confirmed: Sequence[Guess] = (),
     ) -> None:
-        """Repair the script and deliver its table, only if the repair passes its test.
-
-        The script is not changed until then: the test uses a copy.
-        """
         script = self._script.resolve()
         near, review = self._find_base(file, forms, near, review, confirmed)
         if run.broken:
@@ -373,7 +349,6 @@ class _Runner:
         forms: list[KnownForm],
         confirmed: Sequence[Guess],
     ) -> bytes:
-        """Return the table of the new file. The repair is wrong if anything fails."""
         script = self._script.resolve()
         with tempfile.TemporaryDirectory() as folder:
             copy = Path(folder, script.name)
@@ -399,7 +374,6 @@ class _Runner:
         return table
 
     def _write(self, repair: Repair, script: Path, file: Path, table: bytes) -> None:
-        """Keep the version of before, change the script and add the new form."""
         forms_file = script.parent / repair.forms_name
         before = {
             path.name: path.read_bytes()
@@ -422,15 +396,9 @@ class _Runner:
         write_whole(script, repair.script)
 
     def learn(self, run: Run, folder: Path, new: Path) -> None:
-        """Keep an example of each form of the files of before.
-
-        It goes from the newest to the oldest, because the script was written for the
-        newest ones. With an old one first, a wrong table would be the base.
-        """
         paths = [p for p in find_files([folder]) if p.resolve() != new.resolve()]
         files = _sort(paths)
         run.left_out = [(path.name, problem) for path, problem in files if problem]
-        # The file of each form to compare with: the one of the year after.
         nearest: dict[int, Path] = {}
         for path in [path for path, problem in files if not problem][::-1]:
             forms = [
@@ -488,10 +456,8 @@ def _deliver(run: Run, table: bytes) -> None:
 
 
 def _find_last_delivery(records: list[dict], run: Run) -> LastDelivery | None:
-    """Find the last table delivered where this run had to write its own."""
     stops = 1
     for record in reversed(records):
-        # A run that was cut does not say where it was going to write.
         if record["number"] >= run.number or record.get("out") != run.out:
             continue
         if record["outcome"] != Outcome.STOPPED:
@@ -501,14 +467,12 @@ def _find_last_delivery(records: list[dict], run: Run) -> LastDelivery | None:
 
 
 def _find_nearest(forms: list[KnownForm], file: Path) -> tuple[KnownForm | None, bool]:
-    """Return the form that is most alike, and whether the file has that same form."""
     if not forms:
         return None, False
     new = read_file(file, file.name)
     changes = []
     for form in forms:
         last = read_file(form.last.file, form.last.file.name)
-        # The one that cannot be compared says why later, in the check.
         changes.append((compare_two(last, new), form))
     change, form = max(
         changes,
@@ -520,9 +484,7 @@ def _find_nearest(forms: list[KnownForm], file: Path) -> tuple[KnownForm | None,
 def _find_broken(
     forms: list[KnownForm], made: list[Made]
 ) -> tuple[list[BrokenExample], dict[int, bytes]]:
-    """Return the examples whose table is not the accepted one, and the new tables."""
     broken, tables = [], {}
-    # If the script did not run, there are none.
     for form, result in zip(forms, made, strict=False):
         name = form.example.file.name
         if result.table is None:
@@ -535,7 +497,6 @@ def _find_broken(
 
 
 def find_difference(before: bytes, after: bytes) -> str:
-    """Say the first thing that is not the same in two tables. Empty if they are."""
     some, others = _read_rows(before), _read_rows(after)
     if some[:1] != others[:1]:
         names = [set(rows[0]) if rows else set() for rows in (some, others)]
@@ -547,7 +508,6 @@ def find_difference(before: bytes, after: bytes) -> str:
     if len(some) != len(others):
         return f"It had {len(some) - 1:,} rows, and now it has {len(others) - 1:,}."
     for number, (row, other) in enumerate(zip(some, others, strict=True)):
-        # A row with one empty cell can be an empty line.
         for name, value, new in zip_longest(some[0], row, other, fillvalue=""):
             if not _is_same_value(value, new):
                 return f'Row {number:,}, "{name}": it was "{value}", now it is "{new}".'
@@ -572,7 +532,6 @@ def _count_rows(table: bytes) -> int:
 
 
 def _sort(paths: list[Path]) -> list[tuple[Path, str]]:
-    """Put the files in the order of `compare`, and then those it could not read."""
     by_name = {path.name: path for path in paths}
     comparison = compare_files(paths)
     return [
@@ -593,7 +552,6 @@ def _explain(review: Review) -> str:
 
 
 def _save(state: State, run: Run) -> None:
-    # Also as it was told, so that an old record is read as it was that day.
     state.save_record(run.number, {**asdict(run), "text": render(run)})
 
 

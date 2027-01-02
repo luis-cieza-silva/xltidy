@@ -5,7 +5,6 @@ import unicodedata
 from dataclasses import dataclass, field
 from datetime import date, datetime
 
-# In English, Spanish and Portuguese. Three letters are enough for most names.
 _MONTHS = {
     name: number
     for number, names in enumerate(
@@ -37,12 +36,10 @@ _DAY_NEAR_MONTH = re.compile(
 )
 _SHORT_YEAR = re.compile(rf"{_MONTH}[\s.'’/-]*([0-9]{{2}})(?!\d)")
 _YEAR = re.compile(r"(?<!\d)([12][0-9]{3})(?!\d)")
-# 2024-05, 202405 and 2024-05-31, inside of a longer text. Then 05-2024.
 _NUMBERED_MONTH = re.compile(
     r"(?<!\d)((?:19|20)[0-9]{2})[-/. ]?(0[1-9]|1[0-2])(?:[0-3][0-9])?(?!\d)"
 )
 _MONTH_FIRST = re.compile(r"(?<!\d)(0[1-9]|1[0-2])[-/. ]((?:19|20)[0-9]{2})(?!\d)")
-# Several together are one: "31 de diciembre de 2024", "Jan-Mar 25".
 _PERIOD = (
     rf"(?:[0-9]{{1,2}}(?:\s+de\s+|[\s./-]*))?{_MONTH}(?:[\s.'’/-]*[0-9]{{1,2}}(?!\d))?"
     r"|(?<!\d)[0-9]{1,4}[-/.][0-9]{1,2}[-/.](?:[0-9]{4}|[0-9]{1,2})(?!\d)"
@@ -62,7 +59,6 @@ class _Parts:
     years: set[int] = field(default_factory=set)
     months: set[int] = field(default_factory=set)
     days: set[int] = field(default_factory=set)
-    # A text that is only a small number: a month or a day.
     alone: int | None = None
 
 
@@ -92,7 +88,6 @@ def _find_parts(content: object) -> _Parts:
 
 
 def is_period(content: object) -> bool:
-    """Tell whether a header is only a period: 2024, "Apr P/" or "Jan-Mar 25"."""
     if isinstance(content, date):
         return True
     if isinstance(content, int | float) and not isinstance(content, bool):
@@ -101,20 +96,17 @@ def is_period(content: object) -> bool:
         return False
     text = simplify_letters(content)
     words = re.findall(r"[^\W\d_]+", text)
-    # "Growth 2024" is another figure. Short words are marks, or a preposition.
     if any(len(word) > 2 and word not in _MONTHS for word in words):
         return False
     return any(word in _MONTHS for word in words) or bool(_YEAR.search(text))
 
 
 def simplify_letters(text: str) -> str:
-    """Remove accents and capital letters: março is marco."""
     decomposed = unicodedata.normalize("NFD", text.casefold().strip())
     return "".join(c for c in decomposed if not unicodedata.combining(c))
 
 
 def find_latest_year_month(text: str) -> tuple[int, int] | None:
-    """Return the last year of a text and its month, or 0 if it does not say it."""
     numbers = [(int(m[1]), int(m[2])) for m in _NUMBERED_MONTH.finditer(text)]
     numbers += [(int(m[2]), int(m[1])) for m in _MONTH_FIRST.finditer(text)]
     if numbers:
@@ -125,18 +117,14 @@ def find_latest_year_month(text: str) -> tuple[int, int] | None:
 
 
 def hide_periods(text: str) -> str:
-    """Return the text without accents or capital letters, and "#" for each period."""
     return _PERIODS.sub("#", simplify_letters(text))
 
 
 def hide_years(text: str) -> str:
-    """Leave the months and the days: "2024-04-01" is "#-04-01"."""
     return _YEAR.sub("#", shorten_school_years(text))
 
 
 def shorten_school_years(text: str) -> str:
-    """Leave only the first year of each one: "2012-13" is 2012, and 2012-04 is not."""
-
     def shorten(match: re.Match) -> str:
         is_next = (int(match[1]) + 1) % 100 == int(match[2])
         return match[1] if is_next else match[0]
@@ -145,7 +133,6 @@ def shorten_school_years(text: str) -> str:
 
 
 def as_plain_date(value: object) -> object:
-    """Return a date if the value is a datetime at midnight."""
     if isinstance(value, datetime) and value == datetime(*value.timetuple()[:3]):
         return value.date()
     return value

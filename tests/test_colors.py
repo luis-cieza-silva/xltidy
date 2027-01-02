@@ -1,5 +1,3 @@
-"""Text that nobody can see, because it has the color of its background."""
-
 import openpyxl
 import xlsxwriter
 import xlwt
@@ -14,7 +12,6 @@ from driftmend.xlsx import read_xlsx
 
 from .test_human import draw
 
-# The text, the background, and if they are the same.
 CASES = [
     (None, None, False),
     ("white", None, True),
@@ -29,7 +26,6 @@ CASES = [
 
 
 def write(tmp_path, cases) -> list[Book]:
-    """Build a sheet in both formats, with one case in each row."""
     with xlsxwriter.Workbook(tmp_path / "report.xlsx") as workbook:
         sheet = workbook.add_worksheet("Data")
         for row, (text, background, _) in enumerate(cases):
@@ -59,7 +55,6 @@ def test_text_with_the_color_of_its_background(tmp_path):
 
 
 def color_book(tmp_path, *cells) -> list[bool]:
-    """Build cells with a font color and a fill, and tell which are invisible."""
     workbook = openpyxl.Workbook()
     for row, (color, fill) in enumerate(cells, start=1):
         cell = workbook.active.cell(row, 1, "text")
@@ -85,13 +80,11 @@ def test_colors_of_the_theme_and_of_the_palette(tmp_path):
         (white, solid(theme=1)),
         (Color(theme=4), solid(theme=4)),
         (Color(theme=4), solid(theme=4, tint=0.4)),
-        # A white made darker is gray.
         (Color(theme=0, tint=-0.25), None),
         (Color(theme=0, tint=-0.25), solid(theme=0, tint=-0.25)),
         (Color(indexed=9), None),
         (Color(indexed=8), None),
         (Color(indexed=64), solid(theme=1)),
-        # With and without transparency, which Excel ignores.
         (Color(rgb="00FFFFFF"), None),
         (Color(rgb="FFFFFFFF"), None),
         (Color(auto=True), None),

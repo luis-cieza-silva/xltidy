@@ -12,8 +12,6 @@ from driftmend.xlsx import read_xlsx
 
 @pytest.fixture
 def write(tmp_path):
-    """Return a function that builds a workbook and reads it with our reader."""
-
     def _write(build, **options):
         path = tmp_path / "report.xlsx"
         with xlsxwriter.Workbook(path, options) as workbook:
@@ -24,7 +22,6 @@ def write(tmp_path):
 
 
 def edit_part(path, part, edit):
-    """Change one of the files inside the .xlsx."""
     with zipfile.ZipFile(path) as archive:
         parts = {name: archive.read(name) for name in archive.namelist()}
     parts[part] = edit(parts[part].decode()).encode()
@@ -130,7 +127,7 @@ def test_formula_without_saved_value_is_not_an_empty_cell(tmp_path):
 def test_warns_when_formulas_may_hold_placeholders(write):
     def build(workbook):
         sheet = workbook.add_worksheet()
-        sheet.write_formula("A1", "=1+1")  # XlsxWriter saves 0.
+        sheet.write_formula("A1", "=1+1")
 
     book = write(build)
 
@@ -164,7 +161,6 @@ def test_formula_that_gives_empty_text_has_no_content(tmp_path):
     path = tmp_path / "report.xlsx"
     with xlsxwriter.Workbook(path) as workbook:
         workbook.add_worksheet().write_formula("A1", '=""', None, "x")
-    # This is how Excel saves an empty result.
     edit_part(
         path,
         "xl/worksheets/sheet1.xml",

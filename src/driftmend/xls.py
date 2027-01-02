@@ -44,7 +44,6 @@ _VISIBILITY = {
     2: Visibility.VERY_HIDDEN,
 }
 
-# The file is a list of records: a type, a size and the data.
 _RECORD_HEADER = struct.Struct("<HH")
 _SHEET_RECORD = 0x0085
 _END_RECORD = 0x000A
@@ -56,14 +55,11 @@ _TWIPS_PER_POINT = 20
 
 
 def read_xls(path: Path) -> Book:
-    """Read every sheet and every cell with content."""
     try:
         return _read(path.read_bytes(), path.name)
     except Exception as error:
-        # xlrd has no error of its own for this.
         if isinstance(error, xlrd.XLRDError) and "encrypted" in str(error):
             raise EncryptedError(path.name) from error
-        # A damaged file can fail anywhere inside xlrd.
         raise ReadError(f"{path.name} cannot be read: {error}") from error
 
 
@@ -126,7 +122,6 @@ def _list_sheets(content: bytes, workbook: xlrd.Book) -> Iterator[tuple[str, int
 def _read_cells(
     workbook: xlrd.Book, source: xlrd.sheet.Sheet, sheet: Sheet
 ) -> list[BookWarning]:
-    """Fill the sheet and return the warnings about its cells."""
     epoch = CALENDAR_MAC_1904 if workbook.datemode else CALENDAR_WINDOWS_1900
 
     @cache
@@ -138,7 +133,6 @@ def _read_cells(
         return (
             bool(font.bold),
             style.alignment.indent_level,
-            # Use the names that .xlsx gives to the formats that come with Excel.
             BUILTIN_FORMATS.get(style.format_key, number_format),
             xls_hides_text(
                 font.colour_index,
@@ -227,7 +221,6 @@ def _read_layout(source: xlrd.sheet.Sheet, sheet: Sheet) -> list[BookWarning]:
 def _read_print_areas(workbook: xlrd.Book, source: xlrd.sheet.Sheet) -> list[Range]:
     name = workbook.name_and_scope_map.get(("print_area", source.number))
     result = getattr(name, "result", None)
-    # A formula, or an area that was deleted, is not a list of ranges.
     if result is None or result.kind != xlrd.formula.oREF or not result.value:
         return []
     areas = []

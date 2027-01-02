@@ -1,9 +1,4 @@
-"""Explain to a person what `check` and `run` found.
-
-One sentence with the problem, and under it where it is and how to fix it. The fix is
-only there if it is known. AI agents get all the detail, from `check_view` and
-`run_view`.
-"""
+"""Explain to a person what `check` and `run` found."""
 
 import json
 import os
@@ -15,22 +10,17 @@ from driftmend.check import Check, Finding, Guess, Kind, ScriptError, Verdict
 from driftmend.notes import Page, Part, Row, count, join_words
 from driftmend.outcome import BrokenExample, Outcome, Run
 
-# Without the names of a group of columns, which have another way to be changed.
 _RENAMED = re.compile(
     r'"([^"›]+)" is now "([^"›]+)"(?: \([\d,]+ of [\d,]+ texts are the same\))?\.?'
 )
-# The marks that `form` puts in place of the characters that nobody sees.
 _MARKED = re.compile(r"\[(?:(space)|(\d+) spaces|(line break))\]")
 _QUOTED = re.compile(r'"[^"]*"')
 _FIGURES = re.compile(r'^In ("[^"]*"), ([\d,]+ figures?) (?:is|are) saved as text')
-# How `check` ends the text of a change that a person has to confirm.
 _DOUBT = " Check that it is the same data."
-# Changes without an effect that are shown. All of them are in the JSON.
 _MAX_HARMLESS = 8
 
 
 def explain_check(check: Check, script: str, file: str) -> Page:
-    """Return the page of `check`."""
     parts = []
     lines = (check.problem,) if check.problem else ()
     if check.problem:
@@ -56,11 +46,6 @@ def explain_check(check: Check, script: str, file: str) -> Page:
 def explain_run(
     run: Run, function: str = "", place: str = "", in_python: bool = False
 ) -> Page:
-    """Return the page of `run`, `accept`, `confirm` and `undo`.
-
-    If the code is a function that is not in its own script, `function` is its name and
-    `place` is where its lines are. With `in_python`, what to do is said for Python.
-    """
     script = place or os.path.basename(run.folder) or "the script"
     if run.outcome is Outcome.STOPPED:
         return _explain_stop(run, script, function, in_python or bool(function))
@@ -69,7 +54,6 @@ def explain_run(
     if run.outcome is Outcome.UNDONE:
         lines.append(f"It does not work with {run.file} any more.")
         lines.append("The tables that were delivered stay as they are.")
-    # The same file can have new data each time.
     if run.compared_with not in ("", run.file):
         lines.append(f"{run.file} was compared with {run.compared_with}.")
     parts = _explain_earlier(run)
@@ -173,7 +157,6 @@ def _explain_problems(
     function: str = "",
     can_review: bool = False,
 ) -> tuple[str, list[Part]]:
-    """Return the answer, and where each problem is and how to fix it."""
     error = _show_error(check.error, script)
     problems = _pick_problems(check, can_review)
     if not problems:
@@ -187,7 +170,6 @@ def _explain_problems(
         lines = details[0]
         where = [row for row in lines if row.label == "Where"]
         if error and not where:
-            # What the script uses can be written in another place.
             where = [row for row in error if row.label == "Where"]
         if error and not problems[0].is_sure:
             where.append(error[-1])
@@ -201,7 +183,6 @@ def _explain_problems(
                 zip(texts, details, strict=True), start=1
             )
         ]
-        # If the cause is known, the sentence already explains the error.
         if error and not any(problem.is_sure for problem in problems):
             parts.append(Part(lines=error))
     return answer, parts
@@ -210,7 +191,6 @@ def _explain_problems(
 def _join_place(
     lines: tuple[str | Row, ...], parts: list[Part]
 ) -> tuple[tuple[str | Row, ...], list[Part]]:
-    """Put the place of the only problem next to its sentence, and not after a space."""
     if not parts or parts[0].title:
         return lines, parts
     first, *others = parts
@@ -224,12 +204,10 @@ def _join_place(
 
 
 def _pick_problems(check: Check, can_review: bool = False) -> list[Finding]:
-    """Return what to say, first what is sure, without what only repeats another one."""
     findings = sorted(check.findings, key=lambda found: not found.is_sure)
     problems = [found for found in findings if found.kind is not Kind.TABLE]
     effects = [found for found in findings if found.kind is Kind.TABLE]
     if can_review and effects and _is_question(check):
-        # The script works without what is gone, so only the new table matters.
         problems = []
     named = {name for found in problems for name in _QUOTED.findall(found.text)}
     for found in effects:
@@ -241,7 +219,6 @@ def _pick_problems(check: Check, can_review: bool = False) -> list[Finding]:
 
 
 def _is_question(check: Check | None) -> bool:
-    """Tell whether only a person can know if the new table is right."""
     if not check or check.error or check.verdict is not Verdict.AFFECTED:
         return False
     sure = {found.kind for found in check.findings if found.is_sure}
@@ -249,7 +226,6 @@ def _is_question(check: Check | None) -> bool:
 
 
 def _tell_problem(finding: Finding, file: str, who: str) -> str:
-    """Say in one sentence what happened with the file. In a list, it has no name."""
     text = finding.text.removesuffix(_DOUBT)
     start = f"in {file}, " if file else ""
     if finding.kind is Kind.NAME and (found := _RENAMED.fullmatch(text)):
@@ -282,7 +258,6 @@ def _tell_problem(finding: Finding, file: str, who: str) -> str:
 
 
 def _name_script(text: str, who: str) -> str:
-    """Put the name of the function in our words, and never in those of the file."""
     parts = text.split('"')
     parts[::2] = [
         part.replace("The script", who).replace("the script", who)
@@ -292,7 +267,6 @@ def _name_script(text: str, who: str) -> str:
 
 
 def _start_sentence(text: str) -> str:
-    """Use a capital letter, but not in the name of a function."""
     is_name = re.match(r"[\w.]+\(", text)
     return text if is_name else text[0].upper() + text[1:]
 
@@ -309,7 +283,6 @@ def _show_detail(finding: Finding, script: str, function: str) -> tuple[Row, ...
 
 
 def _list_actions(run: Run, script: str, function: str, in_python: bool) -> list[Row]:
-    """Return how driftmend can repair a script that has its own file."""
     if function or run.repair_problem and not run.guesses:
         return []
     if run.guesses:
@@ -322,7 +295,6 @@ def _list_actions(run: Run, script: str, function: str, in_python: bool) -> list
 
 
 def _tell_open_guesses(run: Run, function: str) -> list[str]:
-    """Say what has to be confirmed, if no line of code says it."""
     known = " ".join(
         found.text
         for found in (run.check.findings if run.check else [])
@@ -353,7 +325,6 @@ def _tell_guess(guess: Guess, how: str = "is now") -> str:
 
 
 def _add_rows(parts: list[Part], rows: list[Row]) -> list[Part]:
-    """Put them under the last ones, if there is only one problem."""
     if not rows:
         return parts
     if len(parts) == 1:
@@ -379,10 +350,6 @@ def _explain_harmless(check: Check) -> list[Part]:
 
 
 def _write_rename(finding: Finding) -> str:
-    """Return the line that gives a column its old name, or nothing if it is not sure.
-
-    A name with characters that cannot be known from its marks has no line.
-    """
     found = _RENAMED.match(finding.text)
     if finding.kind is not Kind.NAME or not found or "look the same" in finding.text:
         return ""
@@ -414,7 +381,6 @@ def _explain_earlier(run: Run) -> list[Part]:
 
 
 def _tell_what_is_next(run: Run) -> tuple[str | Row, ...]:
-    """Say what to know after a table was delivered."""
     if run.outcome is Outcome.FIRST:
         table = "this table" if run.out else "result.table"
         return (f"Review {table}: the next files are compared with this one.",)
@@ -442,5 +408,4 @@ def _tell_error(error: ScriptError) -> str:
 
 
 def _shorten(path: str) -> str:
-    """Leave out the current folder."""
     return path.removeprefix(os.path.join(os.getcwd(), ""))

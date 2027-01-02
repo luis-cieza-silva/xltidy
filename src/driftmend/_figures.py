@@ -1,33 +1,22 @@
-"""Read the figures that a file has as text, such as "1.234,56".
-
-A figure that Excel keeps as a number has no decimal mark. As text, "1.234" is 1234 in
-some countries and 1.234 in others. One cell does not say it, and its column can.
-"""
+"""Read the figures that a file has as text, such as "1.234,56"."""
 
 import re
 from collections.abc import Iterable
 
 COMMA, PERIOD = ",", "."
-# It cannot be known: all that have a mark are as "1.234". The mark goes after it: "?.".
+# All the figures are as "1.234", so the mark cannot be known.
 UNKNOWN = "?"
 
-# Only digits, or with a decimal part that says nothing of the thousands.
 _PLAIN = re.compile(r"(0|[1-9]\d*)?")
 _THOUSANDS = {
     COMMA: re.compile(r"[1-9]\d{0,2}([. '’]\d{3})+"),
     PERIOD: re.compile(r"[1-9]\d{0,2}([, '’]\d{3})+"),
 }
 _ONE_GROUP = re.compile(r"[1-9]\d{0,2}[.,]\d{3}")
-# A range or a list, such as "31-33" or "3111,7,8". A column with one has codes.
 _CODES = re.compile(r"\d+(\s*[-,/–]\s*\d+)+")
 
 
 def read_figure(value: object, mark: str = PERIOD) -> int | float | None:
-    """Return the number that a text says, or None if it is not only a number.
-
-    If the text can only be read with the other mark, it is read with that one. With a
-    zero before, as in "007", it is a code.
-    """
     text = _clean(value)
     if not text:
         return None
@@ -38,10 +27,6 @@ def read_figure(value: object, mark: str = PERIOD) -> int | float | None:
 
 
 def find_mark(values: Iterable[object]) -> str | None:
-    """Return the decimal mark of some figures, or None if they do not have any mark.
-
-    If some have one and some the other, each one is read with its own.
-    """
     marks = set()
     unknown = set()
     for value in values:
@@ -68,12 +53,10 @@ def is_code(value: object) -> bool:
 
 
 def is_marked_figure(value: object) -> bool:
-    """Tell whether it is a figure with a comma or a period. "3121" can be a code."""
     return bool(re.search(r"[.,]", _clean(value))) and read_figure(value) is not None
 
 
 def has_one_group(value: object) -> bool:
-    """Tell whether it is as "1.234", which can be read in two ways."""
     return bool(_ONE_GROUP.fullmatch(_clean(value).lstrip("+-")))
 
 

@@ -1,9 +1,4 @@
-"""Save a function as a script, with what it uses from outside of it.
-
-driftmend runs the code many times in another process, which cannot see the variables of
-a notebook or of a program. So the function goes there as text, with the imports, the
-other functions and the plain values that it uses.
-"""
+"""Save a function as a script, with what it uses from outside of it."""
 
 import ast
 import builtins
@@ -20,25 +15,19 @@ from driftmend._script import FUNCTION
 
 
 class FunctionError(ValueError):
-    """The function cannot be used. The message is meant for the user."""
+    pass
 
 
 @dataclass(slots=True)
 class Source:
-    """A function as a script."""
-
     name: str
     text: str
-    # Where its code is: "etl.py", or the cell of the function.
     place: str
-    # The folder where what it imports is.
     folder: Path
-    # The line of `place` of each line of the text. Without those of other places.
     lines: dict[int, int] = field(default_factory=dict)
 
 
 def find_script(function: Callable) -> Path | None:
-    """Return the file of a function that is already as a script needs it."""
     module = sys.modules.get(getattr(function, "__module__", None) or "")
     path = getattr(module, "__file__", None)
     if (
@@ -76,12 +65,10 @@ class _Writer:
     def __init__(self, function: FunctionType, source: Source):
         self._function = function
         self._source = source
-        # The types that a function declares do not matter to run it.
         self.blocks = ["from __future__ import annotations"]
         self._known: dict[str, object] = {}
 
     def add(self, item: FunctionType | type) -> None:
-        """Add a function or a class, after what it uses."""
         try:
             lines, first = inspect.getsourcelines(item)
         except (OSError, TypeError) as error:
@@ -116,7 +103,6 @@ class _Writer:
         self._known[name] = value
         if isinstance(value, ModuleType) and value.__name__ != "__main__":
             self.blocks.append(f"import {value.__name__}")
-            # "import a.b as c" also works if "a" is not used by its name.
             self.blocks[-1] += f" as {name}" if name != value.__name__ else ""
         elif home := _find_home(value):
             self.blocks.append(f"from {home[0]} import {home[1]}")
@@ -139,7 +125,6 @@ class _Writer:
 
 
 def _find_values(item: FunctionType | type) -> dict[str, object]:
-    """Return what a function or a class can see outside of it."""
     if not inspect.isfunction(item):
         return vars(sys.modules[item.__module__])
     function = inspect.unwrap(item)
@@ -149,18 +134,16 @@ def _find_values(item: FunctionType | type) -> dict[str, object]:
         try:
             values[name] = cell.cell_contents
         except ValueError:
-            pass  # It has no value yet.
+            pass
     return values
 
 
 def _find_outside_names(text: str) -> list[str]:
-    """Return the names that the code uses and does not define, in order."""
     found: dict[str, None] = {}
 
     def look(table: symtable.SymbolTable, is_top: bool) -> None:
         for symbol in table.get_symbols():
             if is_top:
-                # The name of the function itself is assigned there.
                 is_outside = symbol.is_referenced() and not symbol.is_assigned()
             else:
                 is_outside = symbol.is_global() and symbol.is_referenced()
@@ -169,7 +152,6 @@ def _find_outside_names(text: str) -> list[str]:
         for child in table.get_children():
             look(child, False)
 
-    # With the types that it declares left out, because nobody evaluates them.
     look(symtable.symtable(_drop_types(text), "function", "exec"), True)
     return list(found)
 
@@ -185,7 +167,6 @@ def _drop_types(text: str) -> str:
 
 
 def _find_home(value: object) -> tuple[str, str] | None:
-    """Return the module to import it from, and its name there."""
     module, name = getattr(value, "__module__", None), getattr(value, "__name__", None)
     if not isinstance(module, str) or not isinstance(name, str):
         return None
@@ -196,7 +177,6 @@ def _find_home(value: object) -> tuple[str, str] | None:
 
 
 def _is_plain(value: object) -> bool:
-    """Tell whether its text gives the same value: numbers, texts, lists..."""
     try:
         return ast.literal_eval(repr(value)) == value
     except (ValueError, SyntaxError, TypeError, MemoryError, RecursionError):

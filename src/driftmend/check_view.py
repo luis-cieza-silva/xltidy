@@ -5,12 +5,10 @@ from dataclasses import asdict
 from driftmend.check import Check, Finding, Verdict
 from driftmend.compare_view import Line
 
-# Changes without an effect that are shown. All of them are in the JSON.
 _MAX_HARMLESS = 8
 
 
 def render(check: Check) -> str:
-    """Return the text for an AI agent, or for a file."""
     return "\n".join("  " * line.level + line.text for line in tell(check))
 
 
@@ -25,7 +23,6 @@ def tell(check: Check) -> list[Line]:
 
 
 def tell_details(check: Check) -> list[Line]:
-    """Tell what was found, without the answer."""
     lines = []
     if check.problem:
         return [Line(check.problem, 1)]

@@ -38,7 +38,6 @@ from driftmend.state import State
 
 app = typer.Typer(no_args_is_help=True)
 
-# An empty metavar hides "<bool>", which looks as if the option needed a value.
 _FLAG = ""
 _File = Annotated[
     Path,
@@ -202,7 +201,6 @@ def inspect(
         elif not has_cell_options:
             result = summarize(book)
         else:
-            # People see a table, and programs need every value.
             short = for_ai and not all_numbers
             result = show_cells(book, sheet, cell_range, limit, short_numbers=short)
     except (ReadError, RequestError) as error:
@@ -528,7 +526,6 @@ def show(
         Screen().show_text(title)
         Screen().show_page(explain_run(run))
     else:
-        # It did not finish, or it is of another version: as it was said that day.
         Screen().show_text(text)
 
 

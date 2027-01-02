@@ -1,10 +1,4 @@
-"""Write a repair for the changes of a file that are clear. It does not test it.
-
-A repair adds, and it does not replace: the script has to read the files of before too.
-So the names and the places in the script stay as they are. Only `pd.read_excel` is
-another function, `read_known`, which gives a new form with the names and the places of
-before. It is in a file next to the script, so the script does not need this tool.
-"""
+"""Write a repair for the changes of a file that are clear. It does not test it."""
 
 import ast
 import pprint
@@ -23,35 +17,30 @@ from driftmend.usage import Usage, read_usage
 _READER = "read_known"
 _FORMS = "FORMS"
 _MARK = "Written by driftmend."
-# They change which columns or rows are read, and the repair counts all of them.
 _OTHER_OPTIONS = {"usecols", "index_col", "names", "skipfooter"}
 _OTHER_READERS = {"ExcelFile", "load_workbook", "open_workbook"}
 _WORD = re.compile(r"[^\W\d_]{3}")
 _FIGURE = re.compile(r"[\d.,\s]+")
-# What a cell has, by its row and its column from 1.
 _Cells = dict[tuple[int, int], object]
 
 
 class NotRepairable(Exception):
-    """It cannot be repaired by code. The message is meant for the user."""
+    pass
 
 
 @dataclass(frozen=True, slots=True)
 class Repair:
     script: bytes
-    # The file that goes next to the script.
     forms_name: str
     forms: bytes
 
 
 def name_forms_file(script: Path) -> str:
-    """Return the name of the file of the forms, which has to be a valid module."""
     name = re.sub(r"\W", "_", script.stem)
     return f"{'_' if name[:1].isdigit() else ''}{name}_forms.py"
 
 
 def read_forms(script: Path) -> list[dict]:
-    """Return the forms that were added to a script. If it does not use any, none."""
     path = script.parent / name_forms_file(script)
     tree = _parse(script.read_bytes())
     if not _find_reader(tree, path.stem) or not path.exists():
@@ -66,7 +55,6 @@ def read_forms(script: Path) -> list[dict]:
 
 
 def reads_as_it_is(file: Path, forms: list[dict]) -> bool:
-    """Tell whether the script was written for the form of a file."""
     cells = _read_cells(file)
     for form in forms:
         sheet = cells.get(form["sheet"])
@@ -79,11 +67,6 @@ def reads_as_it_is(file: Path, forms: list[dict]) -> bool:
 def write_repair(
     script: Path, before: Path, after: Path, change: FileChange, used: dict
 ) -> Repair:
-    """Add the form of a new file to the ones that a script reads.
-
-    `used` has what the script uses of each sheet of the file before, from `check`. The
-    script has to read that file as it is, and not as one of the forms added before.
-    """
     code = script.read_bytes()
     forms_file = script.parent / name_forms_file(script)
     if forms_file.exists() and _MARK not in forms_file.read_text("utf-8", "replace"):
@@ -100,9 +83,6 @@ def _write_forms(forms: list[dict]) -> bytes:
     text = pprint.pformat(forms, width=88, sort_dicts=False, compact=True)
     before, after = template.split(f"\n{_FORMS} = []\n")
     return f"{before}\n{_FORMS} = {text}\n{after}".encode()
-
-
-# the script
 
 
 def _parse(code: bytes) -> ast.Module:
@@ -123,7 +103,6 @@ def _find_reader(tree: ast.Module, module: str) -> bool:
 
 
 def _use_reader(code: bytes, module: str) -> bytes:
-    """Change each `pd.read_excel` for the function that knows the forms."""
     tree = _parse(code)
     calls = _find_calls(tree)
     has_reader = _find_reader(tree, module)
@@ -148,7 +127,6 @@ def _use_reader(code: bytes, module: str) -> bytes:
 
 
 def _find_calls(tree: ast.Module) -> list[ast.Attribute]:
-    """Return where `pd.read_excel` is, if all the script reads in a way we know."""
     pandas = {
         alias.asname or alias.name
         for node in ast.walk(tree)
@@ -191,9 +169,6 @@ def _find_option_problem(call: ast.Call) -> None:
         raise NotRepairable("The script reads all the sheets.")
 
 
-# the file
-
-
 def _read_cells(file: Path) -> dict[str, _Cells]:
     return {
         sheet.name: {place: cell.value for place, cell in sheet.cells.items()}
@@ -202,8 +177,6 @@ def _read_cells(file: Path) -> dict[str, _Cells]:
 
 
 class _Layout:
-    """Where the columns that a script uses are in the new file."""
-
     def __init__(
         self,
         change: FileChange,
@@ -222,7 +195,6 @@ class _Layout:
         self._places = self._find_places()
 
     def describe(self) -> dict:
-        """Return what `read_known` has to know, with the places from 0."""
         self._review()
         places = self._places
         old_names = _find_names(self._old_cells, self._before, self._used)
@@ -236,7 +208,6 @@ class _Layout:
         ]:
             if more or any(places[column] != column for column in self._used):
                 raise NotRepairable("The names do not tell the new form from the old.")
-            # Only the sheet has another name, or its names have another year.
             columns = list(range(len(columns)))
         name_rows = self._find_name_rows(more)
         return {
@@ -253,7 +224,6 @@ class _Layout:
         }
 
     def _find_places(self) -> dict[int, int]:
-        """Return the new place of each column, as `check` expects it."""
         places = {pair.before.index: pair.after.index for pair in self._sheet.pairs}
         for index in self._used:
             if index not in self._old:
@@ -266,7 +236,6 @@ class _Layout:
         return places
 
     def _find_same_name(self, column: Column) -> int | None:
-        """Return the only column with the name that the script looks for."""
         if not self._usage.find_name(column):
             return None
         for take in (lambda c: c.exact_key, lambda c: simplify(c.names[-1])):
@@ -279,13 +248,11 @@ class _Layout:
         return None
 
     def _review(self) -> None:
-        """Look for what makes a repair wrong and its test cannot see."""
         for index in self._used:
             old, new = self._old[index], self._new[self._places[index]]
             for before, after in _pair_names(old, new):
                 is_period = hide_years(before) == hide_years(after)
                 if before != after and is_period and not _WORD.search(before):
-                    # The figures of 2023 cannot be called 2022.
                     raise NotRepairable(
                         f'The script uses "{before}", and now it is "{after}".'
                     )
@@ -294,11 +261,9 @@ class _Layout:
                 _find_kind(self._new_cells, self._after.first_data_row, new.index),
             }
             if kinds == {"figure", "text"}:
-                # A row that only counts the columns can be taken as data or not.
                 raise NotRepairable("It is not sure in which row the data starts.")
 
     def _find_renamed(self) -> list[tuple[int, str, str]]:
-        """Return the names that are others, with their place and the old one."""
         sure = {pair.before.index for pair in self._sheet.pairs if pair.is_sure}
         renamed = []
         for index, place in sorted(self._places.items()):
@@ -315,11 +280,6 @@ class _Layout:
         return renamed
 
     def _find_name_rows(self, more: int) -> list[int]:
-        """Return the lines of the header that only have names, from 0.
-
-        A first row of data with few figures can be taken as a line of the header, and
-        nothing can be written over it.
-        """
         first, last = self._before.header
         return [
             row - 1
@@ -335,18 +295,10 @@ class _Layout:
         ]
 
     def _is_written(self, name: str) -> bool:
-        """Tell whether the script has a name, alone or as a part of a longer one."""
         key = simplify_exactly(name)
         return any(key in simplify_exactly(text) for text in self._usage.texts)
 
     def _find_written(self, name_rows: list[int]) -> list[tuple[int, int, str]]:
-        """Return all the names of the header as they were before.
-
-        A name can be made with the title of a group, which is in another column. So
-        all of them are needed, and not only the ones over the columns in use.
-        If only the year is another one, the script gets the new one, because it can
-        be reading it. It gets the old one only if it looks for that same name.
-        """
         years = {}
         for index, place in self._places.items():
             for before, after in _pair_names(self._old[index], self._new[place]):
@@ -360,13 +312,11 @@ class _Layout:
         ]
 
     def _order_columns(self) -> list[int | None]:
-        """Return the new place of each old one. None if its column is gone."""
         last = max(*self._old, *self._places)
         places = [self._places.get(index) for index in range(1, last + 1)]
         taken = set(places)
         known = self._old.keys() | self._new.keys()
         return [
-            # A column without a name stays where it is, if nobody took its place.
             index - 1
             if place is None and index not in taken and index not in known
             else place and place - 1
@@ -390,10 +340,6 @@ def _find_sheet(change: FileChange, used: dict) -> SheetChange:
 def _find_names(
     cells: _Cells, form: Form, columns: list[int]
 ) -> list[tuple[int, int, str]]:
-    """Return the texts of all the lines of the header over some columns.
-
-    The title of a group is only in its first column, so it can be more to the left.
-    """
     first, last = form.header
     found = set()
     for column in columns:
@@ -409,13 +355,11 @@ def _find_names(
 
 
 def _pair_names(old: Column, new: Column) -> list[tuple[str, str]]:
-    """Pair the lines of two names from the last one, which is the most exact."""
     lines = zip(old.written[::-1], new.written[::-1], strict=False)
     return [(str(before), str(after)) for before, after in lines]
 
 
 def _hide_year(value: object) -> str:
-    """Do the same as the file of the forms does to compare two names."""
     return re.sub(r"(19|20)\d\d", "#", str(value))
 
 

@@ -75,14 +75,12 @@ def test_the_same_name_written_in_another_way(check, name, shown):
     assert (finding.kind, finding.lines) == (Kind.NAME, (7, 8))
     assert finding.is_clear
     assert f'"Department" is now "{shown}"' in finding.text
-    # A script that still works is not affected.
     result = check(BY_PLACE, make_rows(), after)
     assert result.verdict is Verdict.NOT_AFFECTED
     assert not result.findings
 
 
 def test_a_name_that_only_makes_the_script_stop(check):
-    """The table does not depend on the column, but the script looks for it."""
     code = (
         "import pandas as pd\n\n\n"
         "def transform(path):\n"
@@ -127,7 +125,6 @@ def test_another_report(check):
     ],
 )
 def test_the_most_alike_name_of_a_column_that_is_gone(check, name, hint):
-    """It is in another place, so the place does not say which one it is."""
     after = [[row[0], row[2], row[1]] for row in make_rows(more=7)]
     after[0] = ["Department", "Cost", name]
 
@@ -135,7 +132,6 @@ def test_the_most_alike_name_of_a_column_that_is_gone(check, name, hint):
 
     assert result.verdict is Verdict.AFFECTED
     [finding] = [f for f in result.findings if '"Sales" is gone' in f.text]
-    # It is only a hint, so it is never clear.
     assert not finding.is_clear
     if hint:
         assert f"The most alike new name is {hint}" in finding.text
@@ -171,7 +167,6 @@ def test_damaged_letters_need_review(check):
     (finding,) = result.findings
     assert (finding.kind, finding.is_sure) == (Kind.LETTERS, False)
     assert f'"{DAMAGED}", and it may be "Junín"' in finding.text
-    # If they were there before, nothing changed.
     before = damage(make_rows())
     result = check(BY_NAME, before, damage(make_rows(more=7)))
     assert result.verdict is Verdict.NOT_AFFECTED
@@ -221,7 +216,6 @@ def test_figures_as_text_that_make_the_script_stop(check):
         '    df = df[["', '    df["Sales"] = df["Sales"] / 2\n    df = df[["'
     )
 
-    # pandas converts "2074" by itself, and not "2,074".
     after = save_as_text(make_rows(more=2000), (4, 1), how="{:,}".format)
 
     result = check(code, make_rows(), after)
@@ -235,7 +229,6 @@ def test_figures_as_text_that_make_the_script_stop(check):
 @pytest.mark.parametrize(
     "code",
     [
-        # It converts them, or writes the same in the CSV.
         BY_PLACE.replace("df.iloc[:, 1]", "pd.to_numeric(df.iloc[:, 1])"),
         BY_PLACE,
     ],
@@ -260,7 +253,6 @@ def test_figures_as_text_next_to_a_code_that_has_to_be_text(check):
 
 
 def test_figures_as_text_that_do_not_matter(check):
-    """In a column that is not used, or that were already so in the file before."""
     unused = check(
         ONLY_NUMBERS, make_rows(), save_as_text(make_rows(more=7), (2, 2), (5, 2))
     )
@@ -307,7 +299,6 @@ def test_another_name_is_not_clear(check):
 
 
 def test_a_script_written_for_both_names(check):
-    """The new name has other words, but whoever wrote the script knows what it is."""
     header = ["Department of destination", "Sales", "Cost"]
     names = f"df.rename(columns={{'{header[0]}': 'Department'}})"
     code = BY_NAME.replace("    df = df[[", f"    df = {names}\n    df = df[[")
@@ -326,8 +317,6 @@ def test_a_script_written_for_both_names(check):
     ],
 )
 def test_the_last_line_of_a_name_does_not_say_which_one_it_is(check, code):
-    """The script says "Total", and that is the end of both names."""
-
     def make_report(top, more=0):
         header = ["Department", "Total", "Cost"]
         return [[None, top, "Other"], *make_rows(header, more=more)]
@@ -346,7 +335,6 @@ def test_a_column_that_moved_only_affects_who_reads_by_place(check):
 
     assert by_name.verdict is Verdict.NOT_AFFECTED
     assert any('"Sales" moved from B to C' in text for text in by_name.harmless)
-    # It does not stop, so nobody would see it.
     assert by_place.verdict is Verdict.AFFECTED
     assert by_place.error is None
     finding = next(f for f in by_place.findings if f.kind is Kind.PLACE)
@@ -423,7 +411,6 @@ def test_the_period_in_a_name(check):
 
 
 def test_two_columns_that_change_places(check):
-    """The script uses the same two columns, but each one has the name of the other."""
     code = (
         "import pandas as pd\n\n\n"
         "def transform(path):\n"
@@ -440,7 +427,6 @@ def test_two_columns_that_change_places(check):
 
 
 def test_a_new_column_that_is_still_empty(check):
-    """It has no data to change, so it is only seen in the table of the script."""
     code = (
         "import pandas as pd\n\n\n"
         "def transform(path):\n"
@@ -467,8 +453,6 @@ def test_the_periods_that_move_to_other_columns(check):
 
 
 def test_the_months_of_another_year(check):
-    """Each year has its months: April is always the same column."""
-
     def make_months(year, more=0):
         names = [f"Sales {year}-{month:02}-01" for month in (4, 8, 12)]
         return make_rows(["Department", *names], more=more)
@@ -533,7 +517,6 @@ def test_other_ways_to_read(check, reading):
     ],
 )
 def test_a_column_that_is_used_and_is_not_in_the_table(check, use):
-    """Its figures are not in the table: only which rows it has, or their order."""
     code = f"""
 import pandas as pd
 
@@ -674,9 +657,7 @@ def test_pandas_is_not_needed_to_start():
 
 
 def test_codes_are_not_figures_saved_as_text(check):
-    # "3113,4" is a list of two codes in a column that has others, and not a decimal.
     codes = ["31-33", "3111,7,8", "3112,5", "3113,4", 3121, 3122, 3131, 3132]
-    # In the file before they are written with spaces, so only the new one has them.
     spaced = [c.replace(",", ", ") if isinstance(c, str) else c for c in codes]
     before = make_rows(places=spaced)
     after = make_rows(places=codes, more=7)
@@ -685,8 +666,6 @@ def test_codes_are_not_figures_saved_as_text(check):
 
     assert not [f for f in result.findings if f.kind is Kind.TEXT]
 
-
-# The decimal mark of the figures saved as text
 
 BY_NUMBER = """
 import pandas as pd
@@ -752,10 +731,8 @@ def test_it_is_not_a_doubt_if_the_file_before_was_so_too(check):
 @pytest.mark.parametrize(
     ("before", "after", "verdict"),
     [
-        # With "1,254.56" before, "1.020" does not have the decimals of before.
         (write_figure(comma=False), "1.{:03}", Verdict.NOT_SURE),
         ("1,{:03}", "1.{:03}", Verdict.NOT_SURE),
-        # The comma was already the one of the thousands.
         (write_figure(comma=False), "1,{:03}", Verdict.NOT_AFFECTED),
     ],
 )

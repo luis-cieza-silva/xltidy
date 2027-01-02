@@ -1,5 +1,3 @@
-"""Scripts and Excel files for the tests of what runs a script."""
-
 from datetime import date
 
 import xlsxwriter
@@ -36,7 +34,6 @@ def transform(path):
 
 
 def make_rows(header=HEADER, places=PLACES, more=0):
-    """The figures of each file are others, as in a report of another year."""
     rows = [
         [place, *((n + 2) * 10**c + more for c in range(1, len(header)))]
         for n, place in enumerate(places)
@@ -57,7 +54,6 @@ def write(path, rows, sheet="Data"):
 
 
 def move_sales(rows):
-    """Put a new column before the sales."""
     return [[row[0], "Region" if not n else n, *row[1:]] for n, row in enumerate(rows)]
 
 

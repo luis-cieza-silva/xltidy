@@ -24,8 +24,6 @@ from .scripts import (
 
 
 class Report:
-    """A script, its files of each year and the table that is delivered."""
-
     def __init__(self, folder):
         self.folder = folder
         self.script = folder / "transform.py"
@@ -108,7 +106,6 @@ def test_the_table_that_stayed_is_the_one_of_that_place(report):
     report.edit(BY_NAME)
     broken = make_rows(["Dept.", "Sales", "Cost"], more=7)
     report.run(2022, make_rows())
-    # As a run that was cut in the middle.
     State(report.script).start_run()
     first, report.out = report.out, report.folder / "other.csv"
 
@@ -133,13 +130,11 @@ def test_the_script_is_corrected_by_adding(report):
 
     assert report.run(2023, after).outcome is Outcome.DELIVERED
     assert "Amazonas,27" in report.out.read_text()
-    # Both forms are known: any of them is read.
     assert report.run(2024, make_rows(more=9)).outcome is Outcome.DELIVERED
     assert len(State(report.script).list_forms()) == 2
 
 
 def test_the_script_is_corrected_by_replacing(report):
-    """It reads the new file, and not the one of before any more."""
     report.edit(BY_NAME)
     report.run(2022, make_rows())
     after = make_rows(["Dept.", "Sales", "Cost"], more=7)
@@ -163,7 +158,6 @@ def test_a_change_in_the_script_that_changes_a_table_of_before(report):
 
     assert run.outcome is Outcome.STOPPED
     assert 'does not have the column "Sales"' in run.broken[0].difference
-    # It was on purpose.
     assert accept(report.script).outcome is Outcome.ACCEPTED
     assert report.run(2024, make_rows(more=9)).outcome is Outcome.DELIVERED
 
@@ -171,7 +165,6 @@ def test_a_change_in_the_script_that_changes_a_table_of_before(report):
 def test_accept_delivers_that_table_and_asks_no_more(report):
     report.edit(BY_NAME)
     report.run(2022, make_rows())
-    # The same column? The name has other words, so it is not sure.
     code = BY_PLACE.replace('"sales": df.iloc[:, 1]', '"sales": df.iloc[:, 2]')
     report.edit(code)
     State(report.script)
@@ -206,8 +199,6 @@ def test_accept_after_the_script_was_edited(report):
 
 
 def test_accept_the_table_of_a_new_unit(report):
-    """The unit is always a warning: only a person knows if the script changed it."""
-
     def add_unit(unit, rows):
         return [["Sales by department"], [f"In {unit} of dollars"], [], *rows]
 
@@ -243,23 +234,19 @@ def test_doubts_can_be_accepted_before(report):
 
     assert run.outcome is Outcome.WITH_DOUBTS
     assert "Amazonas,27" in report.out.read_text()
-    # Nobody reviewed it, so it is not a good file.
     assert len(State(report.script).list_forms()) == 1
-    # With what is surely wrong, it stops.
     moved = move_sales(make_rows(more=7))
     run = report.run(2024, moved, accept_doubts=True)
     assert run.outcome is Outcome.STOPPED
 
 
 def test_the_last_years_of_a_table(report):
-    """With a script by place, the same column is another year each time."""
     report.edit(BY_PLACE)
 
     def make_years(first):
         return make_rows(["Department", *(f"Sales {first + n}" for n in range(5))])
 
     assert report.run(2010, make_years(2006)).outcome is Outcome.FIRST
-    # No year is in both files.
     assert report.run(2020, make_years(2016)).outcome is Outcome.STOPPED
     accept(report.script)
     assert report.run(2021, make_years(2017)).outcome is Outcome.STOPPED
@@ -285,7 +272,6 @@ def test_a_folder_of_earlier_years(report):
 
 
 def test_an_earlier_year_that_the_script_reads_badly(report):
-    """The script is for the newest ones. The oldest one is not the base."""
     report.edit(BY_PLACE.replace("df.iloc[:, 1]", "df.iloc[:, 2]"))
     report.write(2019, make_rows(more=1), folder="old")
     new = move_sales(make_rows(more=2))
@@ -348,7 +334,6 @@ def test_the_numbers_of_the_rows_are_not_a_column(report, empty):
     with_gaps = report.run(2023, rows)
     complete_again = report.run(2024, make_rows(more=7))
 
-    # pandas keeps other numbers in the index if a row in the middle is removed.
     assert complete.outcome is Outcome.FIRST
     assert with_gaps.outcome is Outcome.DELIVERED, render(with_gaps)
     assert with_gaps.rows == complete.rows - len(empty)
@@ -356,7 +341,6 @@ def test_the_numbers_of_the_rows_are_not_a_column(report, empty):
 
 
 def test_numbers_that_are_left_out_of_the_table_are_said(report):
-    """They can be the number of each row, or the years of a table that was turned."""
     turned = 'pd.DataFrame({"Sales": list(df["Sales"][:2])}, index=[2021, 2022])'
     code = BY_NAME.replace('df.groupby("Department", as_index=False).sum()', turned)
     report.edit(code)

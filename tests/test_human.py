@@ -1,5 +1,3 @@
-"""What people see. The complete output, for AI agents, is tested with each command."""
-
 import io
 from datetime import date, datetime
 
@@ -30,7 +28,6 @@ from .sheets import make_sheet
 
 
 def draw(show, width=100, encoding="utf-8", **options):
-    """Return what `show` prints on a terminal of this width."""
     file = io.TextIOWrapper(io.BytesIO(), encoding=encoding, newline="")
     show(Screen(Console(file=file, width=width, highlight=False, **options)))
     file.flush()
@@ -246,9 +243,6 @@ def test_a_terminal_with_few_characters():
 
     assert "?and?" in text
     assert "xxx. " in text
-
-
-# The commands.
 
 
 @pytest.fixture

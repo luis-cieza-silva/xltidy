@@ -1,5 +1,3 @@
-"""driftmend used from Python, with a function."""
-
 import subprocess
 import sys
 from datetime import date
@@ -55,7 +53,6 @@ def run(folder, function, year, **options):
 
 
 def say(result):
-    """Return its text in one line, because where it is cut depends on the folder."""
     return " ".join(str(result).split())
 
 
@@ -101,7 +98,6 @@ def test_a_table_that_was_stopped_can_be_accepted(report):
     accepted = stopped.accept()
 
     assert accepted.ok
-    # The table of 2022 was there.
     assert "table.csv was updated: 8 rows of 2023.xlsx" in say(accepted)
     assert list(accepted.table.columns) == ["Departments", "Sales"]
 
@@ -142,7 +138,6 @@ def test_a_script_can_be_repaired(report):
 
     assert result.ok, result
     assert list(result.table.columns) == ["Department", "Sales"]
-    # The script that was there before the repair is not used from memory.
     assert run(report, script, 2022).table["Sales"][0] == 20
 
 

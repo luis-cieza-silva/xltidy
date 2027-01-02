@@ -1,5 +1,3 @@
-"""Values that a number format hides, so the cell looks empty in Excel."""
-
 import pytest
 import xlsxwriter
 import xlwt
@@ -39,23 +37,19 @@ def find_problem(value, number_format):
         ('" ";" ";" "', ALL - {"text"}),
         ("[Red];[Red];[Red];[Red]", ALL),
         ("**;**;**", ALL - {"text"}),
-        # The mark of a literal, and a semicolon inside a text.
         ('0;-0;"-"', set()),
         ('0" ; "', set()),
         ("0\\;", set()),
         ("[$S/-280A] #,##0.00", set()),
         ("[$-409]mmm yy", set()),
-        # The accounting formats of Excel.
         ('_(* #,##0_);_(* \\(#,##0\\);_(* "-"??_);_(@_)', set()),
         ('_ [$€]* #,##0.00_ ;_ [$€]* \\-#,##0.00_ ;_ [$€]* "-"??_ ;_ @_ ', set()),
         ("#\\ ###\\ ###", {"zero"}),
-        # Conditions are not understood, so there is no warning.
         ("[=0];0", set()),
         ("[<5];;", set()),
     ],
 )
 def test_what_each_format_hides(number_format, hidden):
-    # The numbers are large, so that no format rounds them to nothing.
     values = {"positive": 10**9, "negative": -(10**9), "zero": 0, "text": "code"}
     problems = {kind: find_problem(v, number_format) for kind, v in values.items()}
 
@@ -70,16 +64,13 @@ def test_what_each_format_hides(number_format, hidden):
         ("General", (0, 0)),
         ("0", (0, 0)),
         ("#,##0", (0, 0)),
-        # Without a section for negatives, Excel does not show the sign either.
         ("#,###", (0.5, 0.5)),
         ("#\\ ###\\ ###", (0.5, 0.5)),
         ("#,###;#,###", (0.5, 0.5)),
         ("#,###;-#,###", (0.5, 0)),
         ("0;#", (0, 0.5)),
-        # Each comma at the end divides by 1,000.
         ("#,###,", (500, 500)),
         ("#,,", (500_000, 500_000)),
-        # The decimal point, the sign and the text are always shown.
         ("#.##", (0, 0)),
         ("#%", (0, 0)),
         ('#" kg"', (0, 0)),
@@ -95,7 +86,6 @@ def test_the_smallest_number_that_each_format_shows(number_format, smallest):
 
 
 def write(tmp_path, cells, *, hide_zeros=False):
-    """Build a column with each value and its format, in both file types."""
     with xlsxwriter.Workbook(tmp_path / "report.xlsx") as workbook:
         sheet = workbook.add_worksheet("Data")
         if hide_zeros:
@@ -140,7 +130,6 @@ def test_values_that_a_format_hides(tmp_path):
 def test_small_numbers_that_a_format_rounds_to_nothing(tmp_path):
     cells = [
         *((0.0002, "#,###"), (0.5, "#,###"), (400, "#,###,"), (600, "#,###,")),
-        # What is left of a subtraction that should be zero.
         (0.3 - 0.1 - 0.2, "#,###;#,###"),
         (0.0002, "0"),
         (-0.2, "#,###"),
@@ -161,8 +150,6 @@ def test_a_sheet_that_hides_its_zeros(tmp_path):
         [zeros] = book.warnings
         assert "zeros as empty cells" in zeros.message
         assert zeros.cells == ("A1", "A3")
-        # Excel shows the "-" of the last one.
-        # Zeros are common, so they are not marked one by one.
         assert not any(map(is_invisible, book.sheets[0].cells.values()))
     for book in write(tmp_path, cells):
         assert book.warnings == []

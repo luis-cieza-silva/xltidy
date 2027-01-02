@@ -1,9 +1,4 @@
-"""Tell whether a text has the color of its background, so nobody can read it.
-
-Files save a color in several ways: its value, a position in a palette, or a color of
-the theme made lighter or darker. A color that is not understood is never the same as
-another: a wrong warning is worse than none.
-"""
+"""Tell whether a text has the color of its background, so nobody can read it."""
 
 import re
 from collections.abc import Sequence
@@ -14,11 +9,8 @@ RGB = tuple[int, int, int]
 BLACK: RGB = (0, 0, 0)
 WHITE: RGB = (255, 255, 255)
 
-# Rounding the color of a theme can move it a little.
 _MAX_DIFFERENCE = 2
-# Positions of the palette that mean the text and the background of Windows.
 _SYSTEM_COLORS = {64: BLACK, 65: WHITE}
-# The order in which cells count them, which is not the one of the file.
 _THEME_ORDER = ["lt1", "dk1", "lt2", "dk2", *(f"accent{n}" for n in range(1, 7))]
 _THEME_COLOR = re.compile(
     rb"<(?:\w+:)?(lt1|dk1|lt2|dk2|accent[1-6])>\s*"
@@ -34,7 +26,6 @@ def is_same_color(text: RGB | None, background: RGB | None) -> bool:
 
 
 def read_theme(theme: bytes | None) -> list[RGB | None]:
-    """Return the colors of the theme of an .xlsx file, in the order cells use."""
     found = {b"lt1": WHITE, b"dk1": BLACK}
     for name, color in _THEME_COLOR.findall(theme or b""):
         found[name] = _parse(color.decode())
@@ -42,8 +33,6 @@ def read_theme(theme: bytes | None) -> list[RGB | None]:
 
 
 class XlsxColors:
-    """The colors of the cells of one .xlsx file."""
-
     def __init__(self, theme: bytes | None, palette: Sequence[str]):
         self._theme = read_theme(theme)
         self._palette = palette
@@ -56,7 +45,6 @@ class XlsxColors:
         kind = getattr(fill, "fill_type", "gradient")
         if kind is None:
             return WHITE
-        # Other patterns mix two colors.
         return self._read(fill.fgColor) if kind == "solid" else None
 
     def _read(self, color, automatic: RGB | None = None) -> RGB | None:
@@ -77,20 +65,15 @@ class XlsxColors:
 
 
 def xls_hides_text(font_index: int, pattern: int, fill_index: int, palette) -> bool:
-    """The same for an .xls file, where every color is a position in a palette."""
-
     def read(position: int) -> RGB | None:
         return _SYSTEM_COLORS.get(position) or palette.get(position)
 
-    # The automatic color of a text.
     text = BLACK if font_index == 0x7FFF else read(font_index)
-    # No pattern, and a pattern that covers all.
     background = {0: WHITE, 1: read(fill_index)}.get(pattern)
     return is_same_color(text, background)
 
 
 def _parse(color: str) -> RGB | None:
-    """Read "RRGGBB", or "AARRGGBB", where Excel ignores the first two."""
     try:
         red, green, blue = bytes.fromhex(color[-6:])
     except (TypeError, ValueError):
@@ -99,7 +82,6 @@ def _parse(color: str) -> RGB | None:
 
 
 def _tint(color: RGB, tint: float) -> RGB:
-    """Make a color darker, down to -1, or lighter, up to 1."""
     hue, light, saturation = rgb_to_hls(*(part / 255 for part in color))
     light = light * (1 + tint) if tint < 0 else light + (1 - light) * tint
     light = min(max(light, 0), 1)

@@ -9,7 +9,6 @@ from driftmend.outcome import BrokenExample, Outcome, Run
 
 
 def render(run: Run) -> str:
-    """Return the text for an AI agent, or for the record."""
     return "\n".join("  " * line.level + line.text for line in tell(run))
 
 
@@ -169,7 +168,6 @@ def _tell_what_to_do(run: Run) -> list[Line]:
 
 
 def _shorten(path: str) -> str:
-    """Leave out the current folder."""
     folder = os.path.join(os.getcwd(), "")
     return path.removeprefix(folder)
 

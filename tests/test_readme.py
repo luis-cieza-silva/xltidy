@@ -1,5 +1,3 @@
-"""The code of the README works as it is written, and gives what the README shows."""
-
 import html
 import re
 import subprocess
@@ -50,7 +48,6 @@ def test_the_code_of_the_readme(tmp_path, language):
     for row in rows:
         assert f"| {' | '.join(row)} |" in text
 
-    # In the same folder, as somebody does after trying the example.
     first.unlink()
     assert run(tmp_path, template) == ""
     assert first.exists()

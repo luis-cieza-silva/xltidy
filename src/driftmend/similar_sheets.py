@@ -1,11 +1,4 @@
-"""Find the sheets that have the same layout, and tell what changes between them.
-
-Reports often repeat a table in many sheets, such as one for each year. Then it is
-enough to read one of them whole, and only what changes in the others.
-
-Every change is in the result, even if it is only the range of the figures that are not
-the same. So what is not there is equal, and nothing is left out in silence.
-"""
+"""Find the sheets that have the same layout, and tell what changes between them."""
 
 from collections import Counter, defaultdict
 from collections.abc import Collection, Iterable
@@ -22,9 +15,8 @@ from driftmend.hidden import join_consecutive
 
 Position = tuple[int, int]
 
-# Two sheets are similar if what changes is up to this part of what a sheet has.
+# Two sheets are similar if no more than this part changes.
 _MAX_CHANGES = 0.25
-# About what a cell needs besides its value: the coordinate and a separator.
 _CELL_SIZE = 8
 _FIGURE = object()
 
@@ -44,15 +36,11 @@ class Kind(StrEnum):
 @dataclass(frozen=True, slots=True)
 class Change:
     kind: Kind
-    # Ranges, or rows and columns such as "5:7" and "B".
     places: list[str]
-    # One of the cells, for a value or for marks. They are the same in all of them.
     cell: Cell | None = None
 
 
 class _Contents:
-    """The cells of a sheet that are not empty, and which numbers are labels."""
-
     def __init__(self, sheet: Sheet):
         self.cells = {
             position: cell
@@ -61,7 +49,6 @@ class _Contents:
         }
         numbers = {p for p, cell in self.cells.items() if cell.type is CellType.NUMBER}
         periods = {p for p in numbers if is_period(self.cells[p].value)}
-        # A year is a label in a line of years, and a figure among other figures.
         self.labels = _find_in_lines_of(periods, periods, numbers)
         self.figures = numbers - self.labels
         self.keys = {
@@ -74,33 +61,24 @@ class _Contents:
         return len(str(self.cells[position].value)) + _CELL_SIZE
 
     def measure_changes(self, other: "_Contents") -> int:
-        """Return about how much must be read to know this sheet, from another one."""
         changed = self.keys.items() - other.keys.items()
         gone = len(other.keys.keys() - self.keys.keys())
         return sum(self.measure(p) for p, _ in changed) + gone * _CELL_SIZE
 
 
 def find_similar(sheets: Iterable[Sheet]) -> dict[str, Sheet]:
-    """Return, by name, the sheets that are like another one, and that one.
-
-    The others must be read whole. A sheet is one of them if it has its own layout, or
-    if reading it whole saves more in the next ones.
-    """
-    # A script usually reads the visible sheets, so a hidden one is compared with them.
     contents = {
         sheet.name: (sheet, _Contents(sheet))
         for sheet in sorted(sheets, key=lambda s: s.visibility != Visibility.VISIBLE)
         if sheet.cells
     }
     similar: dict[str, Sheet] = {}
-    # What must be read for each sheet, with the ones that are read whole until now.
     sizes = {name: content.size for name, (_, content) in contents.items()}
     names = list(contents)
     for index, name in enumerate(names):
         sheet, content = contents[name]
         rest = names[index + 1 :]
         extra = content.size - sizes[name]
-        # The next ones can save about what this one changes, and not more than that.
         if name in similar and len(rest) * sizes[name] <= extra:
             continue
         found = {}
@@ -117,7 +95,6 @@ def find_similar(sheets: Iterable[Sheet]) -> dict[str, Sheet]:
 
 
 def compare_sheets(base: Sheet, sheet: Sheet) -> list[Change]:
-    """Return everything that is not the same in a sheet, compared with another one."""
     before, now = _Contents(base), _Contents(sheet)
     in_both = {
         position
@@ -126,8 +103,6 @@ def compare_sheets(base: Sheet, sheet: Sheet) -> list[Change]:
     }
     equal = {p for p in in_both if now.cells[p].value == before.cells[p].value}
     changed = in_both - equal
-    # The figures change, so their range is enough. In a line where most numbers are the
-    # same, such as one of codes, each change matters.
     values = changed & (now.labels | before.labels)
     values |= _find_in_lines_of(equal, changed, in_both)
     figures = changed - values
@@ -138,7 +113,6 @@ def compare_sheets(base: Sheet, sheet: Sheet) -> list[Change]:
         for position in now.cells.keys() - in_both - new
         if now.keys[position] != before.keys.get(position)
     }
-    # A number alone is often a draft or a mistake, so its value says more.
     alone = {p for p in new if not _has_neighbor(p, new)}
     values |= alone
     new -= alone
@@ -154,7 +128,6 @@ def compare_sheets(base: Sheet, sheet: Sheet) -> list[Change]:
 
 
 def join_ranges(positions: Collection[Position]) -> list[str]:
-    """Return the ranges that cover exactly these cells, such as ["A1", "B2:C7"]."""
     return [_name_range(block) for block in _find_blocks(positions)]
 
 
@@ -179,10 +152,6 @@ def _name_range(block: Range) -> str:
 
 
 def _list_figures(changed: set[Position], numbers: set[Position]) -> list[Change]:
-    """Return where the figures change, with the few that are the same among them.
-
-    Two zeros in the middle of a table say nothing, and would cut it in many ranges.
-    """
     places = []
     for block in _find_blocks(numbers):
         if inside := [position for position in changed if position in block]:
@@ -194,7 +163,6 @@ def _list_figures(changed: set[Position], numbers: set[Position]) -> list[Change
 
 
 def _group_values(now: _Contents, positions: set[Position]) -> list[Change]:
-    """Join the cells with the same value and marks, such as many "n.d."."""
     groups = defaultdict(list)
     for position in sorted(positions):
         cell = now.cells[position]
@@ -209,7 +177,6 @@ def _group_values(now: _Contents, positions: set[Position]) -> list[Change]:
 def _group_marks(
     before: _Contents, now: _Contents, shown: set[Position]
 ) -> list[Change]:
-    """Find the cells with another format. Those shown with their value have it."""
     groups = defaultdict(list)
     for position, cell in sorted(now.cells.items()):
         if position in shown:
@@ -225,7 +192,6 @@ def _group_marks(
 
 
 def _compare_lines(base: Sheet, sheet: Sheet) -> list[Change]:
-    """Compare what each sheet merges and hides."""
     changes = []
     for here, not_here, now, before in [
         (Kind.MERGED, Kind.NOT_MERGED, sheet.merged, base.merged),
@@ -264,7 +230,6 @@ def _read_marks(cell: Cell) -> tuple[bool, int, str, bool]:
 def _find_in_lines_of(
     some: set[Position], wanted: set[Position], numbers: set[Position]
 ) -> set[Position]:
-    """Return the wanted ones with a row or a column where most numbers are `some`."""
     found = set()
     for axis in (0, 1):
         count = Counter(position[axis] for position in some)

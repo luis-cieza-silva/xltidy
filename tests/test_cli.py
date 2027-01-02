@@ -14,7 +14,6 @@ runner = CliRunner()
 
 
 def read_help(*command):
-    """Return the help without colors, which are always on in GitHub Actions."""
     result = runner.invoke(app, [*command, "--help"])
     assert result.exit_code == 0
     return re.sub(r"\x1b\[[0-9;]*m", "", result.output)
@@ -55,7 +54,6 @@ def test_the_examples_in_the_help_are_valid(monkeypatch, tmp_path, xlsx_file, co
     for example in examples:
         command = example.partition("&&")[0]
         outcome = runner.invoke(app, shlex.split(command)[1:])
-        # A command that is not understood says how to use it.
         is_wrong = outcome.exit_code == 2 and "Usage:" in outcome.output
         assert not is_wrong, (example, outcome.output)
 

@@ -23,8 +23,6 @@ def transform(path):
 
 
 class Report:
-    """A script, its files of each year and the table that is delivered."""
-
     def __init__(self, folder):
         self.folder = folder
         self.script = folder / "transform.py"
@@ -109,7 +107,6 @@ def test_it_does_not_repair_a_doubt(report):
 
 
 def test_a_repair_that_fails_its_test_changes_nothing(report):
-    # It looks at the name in the file by itself, so the new function is not enough.
     code = BY_NAME.replace(
         '    df = df[["Dep',
         "    top = pd.read_excel(path, sheet_name=0, nrows=1)\n"
@@ -213,9 +210,6 @@ def test_the_commands(report):
     assert again.exit_code == 1
 
 
-# the script
-
-
 @pytest.mark.parametrize(
     ("code", "problem"),
     [
@@ -253,8 +247,6 @@ def test_it_changes_only_the_reading_and_keeps_the_line_ends():
 def test_the_name_of_the_file_of_the_forms_can_be_imported(tmp_path, name, expected):
     assert name_forms_file(tmp_path / name) == expected
 
-
-# A title over several columns
 
 JOINS_NAMES = """
 import pandas as pd
@@ -303,7 +295,6 @@ def transform(path):
 
 
 def test_a_repair_does_not_write_over_a_row_of_data(report):
-    # With so many "(†)", the first row looks like a line of the header.
     def make(year, sales, more):
         rows = make_rows(["Department", "Sales", *"ABCD"], more=more)
         return [rows[0], [f"Year {year}", sales, *["(†)"] * 4], *rows[1:]]
@@ -333,7 +324,6 @@ def test_a_script_that_reads_the_year_of_a_name_gets_the_new_one(report):
 
 
 def test_a_title_in_two_lines_is_now_in_one(report):
-    # "South region" is over "Cost" too, but it is written in the column before.
     code = JOINS_NAMES.replace(
         "groups = raw.iloc[0].ffill()",
         "groups = raw.iloc[:2].ffill(axis=1).fillna('').agg(' '.join)",
@@ -370,8 +360,6 @@ def test_two_columns_with_the_same_name_keep_the_names_of_pandas(report):
     assert report.read_sales()[0] == "207"
 
 
-# What a person has to confirm
-
 OTHER_NAME = ["Department", "Total income", "Cost"]
 
 
@@ -403,7 +391,6 @@ def test_it_asks_and_repairs_only_after_it_is_confirmed(report, fix):
 
 
 def move_with_other_name(*names, more=7):
-    """Put new columns before the places, and one with the same places for each name."""
     rows = make_rows(more=more)
     header = ["Seller", *names, *rows[0][1:]]
     return [header, *(["Ana", *[r[0]] * len(names), *r[1:]] for r in rows[1:])]
@@ -450,7 +437,6 @@ def test_a_new_name_in_the_table_is_said_once(report, name):
     assert finding.kind is Kind.TABLE_NAME
     assert f'"Department" is now "{name}"' in finding.text
     assert "the table gets the new name" in finding.text
-    # A shorter name is clear. With other words, a person has to say it.
     assert run.can_be_repaired is (name == "Dept.")
     assert bool(run.guesses) is not run.can_be_repaired
 
@@ -464,7 +450,6 @@ def test_a_new_name_in_the_table_is_said_once(report, name):
 
 def test_another_change_in_the_table_is_still_said(report):
     report.start(TAKES_BY_PLACE)
-    # The script takes the cost in the place of the sales, besides the new name.
     rows = make_rows(["Department name", "Cost", "Sales"], more=7)
     run = report.run(2023, rows)
 
@@ -510,7 +495,6 @@ def test_it_does_not_confirm_for_a_script_that_was_edited(report):
 
 
 def test_it_does_not_ask_if_the_answer_is_not_enough(report):
-    # The unit changes too, and a person did not say anything of it.
     def make(unit, name, more=0):
         rows = make_rows(["Department", name, "Cost"], more=more)
         return [[f"Sales by department ({unit})"], [], *rows]
@@ -544,7 +528,6 @@ def test_it_asks_again_after_another_repair(report):
 
 
 def test_it_says_that_the_name_of_before_is_in_another_column(report):
-    # The columns are always the last two years, and the script reads by place.
     report.script.write_text(BY_PLACE.replace("iloc[:, 1]", "iloc[:, 2]"))
     report.run(2022, make_rows(["Department", "Sales 2021", "Sales 2022"]))
     rows = make_rows(["Department", "Sales 2022", "Sales 2023"], more=7)
@@ -557,7 +540,6 @@ def test_it_says_that_the_name_of_before_is_in_another_column(report):
 
 
 def test_it_does_not_ask_for_what_it_cannot_repair(report):
-    # The figures of 2023 cannot be called 2022.
     code = BY_NAME.replace('df[["Department", "Sales"]]', 'df[["Department", "2022"]]')
     report.script.write_text(code)
     report.run(2022, make_rows(["Department", "2022", "Cost"]))

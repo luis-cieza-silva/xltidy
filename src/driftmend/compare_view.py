@@ -1,9 +1,4 @@
-"""Tell what changed between many files, for an AI agent and as JSON.
-
-People read `explain_change`, which is shorter. Here nothing is cut: columns that are
-together and changed in the same way are one line, with the letters of the first and the
-last one.
-"""
+"""Tell what changed between many files, for an AI agent and as JSON."""
 
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
@@ -31,18 +26,14 @@ from driftmend.form import (
 @dataclass(frozen=True, slots=True)
 class Line:
     text: str
-    # How far to the right it goes.
     level: int = 0
-    # One of rich, or nothing.
     style: str = ""
 
 
-# Lines of letters that have other data. All of them are in the JSON.
 _MAX_MISREAD = 12
 
 
 def render(comparison: Comparison) -> str:
-    """Return the text for an AI agent, or for a file."""
     return "\n".join("  " * line.level + line.text for line in tell(comparison))
 
 
@@ -84,7 +75,6 @@ def tell(comparison: Comparison) -> list[Line]:
 def find_periods(
     comparison: Comparison,
 ) -> list[tuple[FileChange, SheetChange, list[Pair]]]:
-    """Return the names that are the same one, of another year or month."""
     return [
         (change, sheet, pairs)
         for change in comparison.changes
@@ -234,7 +224,6 @@ def tell_rows(before: Form, after: Form) -> list[Line]:
 
 
 def tell_misread(misread: list[tuple[Column, Column]]) -> list[Line]:
-    """Say what each letter had and has, with a line for those that go together."""
     count = _count(len(misread), "letter")
     has = "has" if len(misread) == 1 else "have"
     lines = [Line(f"Careful if you read by letter: {count} now {has} other data", 2)]
@@ -293,7 +282,6 @@ def _tell_limits(comparison: Comparison) -> list[Line]:
 
 
 def list_columns(columns: Sequence[Column]) -> list[str]:
-    """Return a line for the columns together with the same names above."""
     lines = []
     for run in _split(columns, lambda c: c.index, lambda c: c.group):
         letters = join_letters(run[0], run[-1])
@@ -307,7 +295,6 @@ def list_columns(columns: Sequence[Column]) -> list[str]:
 
 
 def list_moves(pairs: Sequence[Pair]) -> list[str]:
-    """Return a line for the columns that moved together."""
     lines = []
     for offset, group in groupby(pairs, lambda pair: pair.offset):
         if not offset:
@@ -339,7 +326,6 @@ def list_names(pairs: Sequence[Pair]) -> list[str]:
 
 
 def tell_texts(pair: Pair) -> str:
-    """Say how many texts are the same, and what else makes it not sure."""
     if not pair.texts or pair.before.key == pair.after.key and pair.is_sure:
         return ""
     text = f"{pair.texts.count:,} of {pair.texts.total:,} texts are the same"
@@ -351,10 +337,6 @@ def tell_texts(pair: Pair) -> str:
 
 
 def find_new_group(pair: Pair) -> tuple[tuple[str, ...], tuple[str, ...]] | None:
-    """Return the names above that changed, before and now.
-
-    The ones below are the same. Without any, the change is of the whole name.
-    """
     was, now = pair.before.names, pair.after.names
     shared = 0
     while shared < min(len(was), len(now)) - 1 and was[-1 - shared] == now[-1 - shared]:
@@ -367,7 +349,6 @@ def find_new_group(pair: Pair) -> tuple[tuple[str, ...], tuple[str, ...]] | None
 def _split[T](
     items: Iterable[T], index: Callable[[T], int], group: Callable[[T], object]
 ) -> list[list[T]]:
-    """Put together the items of columns that touch and have the same group."""
     runs: list[list[T]] = []
     for item in items:
         last = runs[-1][-1] if runs else None
@@ -406,7 +387,6 @@ def _count(number: int, noun: str) -> str:
 
 
 def as_data(comparison: Comparison) -> dict:
-    """Return everything that is known, column by column, for a program."""
     numbers = {
         id(file): number
         for number, group in enumerate(comparison.groups, start=1)
@@ -538,6 +518,5 @@ def _describe_texts(texts: Shared | None) -> dict | None:
 def _describe_pair[T: (File, Form)](
     before: T, after: T, take: Callable[[T], object]
 ) -> dict | None:
-    """Return both values, or None if they are the same."""
     was, now = take(before), take(after)
     return None if was == now else {"before": was, "now": now}

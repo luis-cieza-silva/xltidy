@@ -14,9 +14,7 @@ from driftmend.book import (
     WarningKind,
 )
 
-# In points. The smallest readable text needs about 5.
 _MIN_READABLE_HEIGHT = 5
-# Parts of a number format that are not digits: "text", \x, _x, *x and [Red].
 LITERAL = re.compile(r'"[^"]*"|\\.|_.|\*.|\[[^\]]*\]')
 _QUOTED = re.compile(r'"[^"]*"|\\.')
 _CONDITION = re.compile(r"\[[<>=]")
@@ -31,7 +29,6 @@ _ALMOST_ZERO = 1e-9
 
 
 def simplify_number(number: int | float) -> int | float:
-    """Return 1 instead of 1.0, because each format stores whole numbers its way."""
     is_whole = isinstance(number, float) and number.is_integer()
     return int(number) if is_whole and abs(number) < 2**53 else number
 
@@ -49,15 +46,10 @@ def impossible_dates_warnings(sheet: Sheet, cells: list[str]) -> list[BookWarnin
 def cell_warnings(
     sheet: Sheet, cells: list[str], kind: WarningKind, message: str
 ) -> list[BookWarning]:
-    """Return one warning about these cells, or none if there are no cells."""
     return [BookWarning(message, sheet.name, tuple(cells), kind)] if cells else []
 
 
 def undo_wrong_encoding(text: str) -> str:
-    """Return "Junín" for "JunÃ­n", which was saved in UTF-8 and read as Latin-1.
-
-    Any other text comes back as it is: once turned into bytes, it is not UTF-8.
-    """
     if text.isascii():
         return text
     try:
@@ -76,8 +68,6 @@ def _to_byte(letter: str) -> bytes:
 
 @cache
 def find_divisor(number_format: str) -> int:
-    """Return the number Excel divides by before showing a value, usually 1."""
-    # The first section is for positive numbers.
     digits = LITERAL.sub("", number_format).split(";")[0]
     commas = _SCALING_COMMAS.search(digits)
     return 1000 ** len(commas[1]) if commas else 1
@@ -85,29 +75,18 @@ def find_divisor(number_format: str) -> int:
 
 @cache
 def _read_sections(number_format: str) -> list[str] | None:
-    """Return what can be seen of each section of a format, such as `0;-0;;@`.
-
-    They are for the positive numbers, the negative ones, the zeros and the texts. A
-    format with conditions, such as `[<5]`, is not understood, and gives None.
-    """
     if _CONDITION.search(_QUOTED.sub("", number_format)):
         return None
     return [part.strip() for part in _simplify_format(number_format).split(";")]
 
 
 def has_text_for_zero(number_format: str) -> bool:
-    """Tell whether a format has a section for zeros with a text, such as `0;-0;"-"`.
-
-    Excel shows it even if the sheet hides its zeros.
-    """
     sections = _read_sections(number_format) or []
     zero = sections[2] if len(sections) > 2 else ""
     return bool(zero.strip(_OPTIONAL_DIGITS)) and "0" not in zero
 
 
 def _simplify_format(number_format: str) -> str:
-    """Leave in a number format only what can be seen, and the end of each section."""
-
     def replace(part: re.Match) -> str:
         found = part[0]
         if found[0] == '"':
@@ -115,12 +94,9 @@ def _simplify_format(number_format: str) -> str:
         elif found[0] == "\\":
             shown = found[1]
         elif found[0] == "[":
-            # An elapsed time such as [h], or a currency such as [$S/-280A]. The rest
-            # are colors and languages.
             is_shown = _ELAPSED.fullmatch(found) or _CURRENCY.match(found)
             shown = "x" if is_shown else ""
         else:
-            # "_x" leaves a space, and "*x" fills the cell without the value.
             shown = ""
         return "x" if shown.strip() else ""
 
@@ -128,13 +104,11 @@ def _simplify_format(number_format: str) -> str:
 
 
 def find_format_problem(cell: Cell) -> str | None:
-    """Tell if its number format hides the cell, as "value" or "zero"."""
     sections = _read_sections(cell.number_format)
     if sections is None:
         return None
     is_number = cell.type is CellType.NUMBER
     if cell.type is CellType.TEXT:
-        # Without its own section, a text is always shown.
         section = sections[3] if len(sections) > 3 else "@"
     elif is_number or cell.type is CellType.DATE:
         place = 0
@@ -157,17 +131,12 @@ def find_format_problem(cell: Cell) -> str | None:
 
 
 def is_invisible(cell: Cell) -> bool:
-    """Tell whether Excel shows nothing, although the cell has some content.
-
-    A zero that looks empty does not count: it is common, and has its own warning.
-    """
     if isinstance(cell.value, str) and not cell.value.strip():
         return False
     return cell.has_background_color or find_format_problem(cell) == "value"
 
 
 def scaled_numbers_warnings(sheet: Sheet) -> list[BookWarning]:
-    """Warn about numbers that are not what a person sees in Excel."""
     scaled = defaultdict(list)
     for cell in sheet.cells.values():
         if cell.type is CellType.NUMBER:
@@ -199,11 +168,6 @@ def add_layout(
     row_heights: dict[int, float],
     hides_zeros: bool,
 ) -> list[BookWarning]:
-    """Add merged ranges and hidden rows and columns to a sheet with its cells.
-
-    Return warnings about content that a person would not see in Excel. A sheet has an
-    option, `hides_zeros`, that shows all its zeros as empty cells.
-    """
     sheet.merged = sorted(merged)
     used = sheet.used_range
     if used is None:
@@ -212,7 +176,6 @@ def add_layout(
     columns = range(used.first_column, used.last_column + 1)
     sheet.hidden_rows = {row for row in rows if is_row_hidden(row)}
     sheet.hidden_columns = {column for column in columns if is_column_hidden(column)}
-    # The range can go on after the used range, so ask about each row and column.
     sheet.shown_by_merge = {
         (block.first_row, block.first_column)
         for block in sheet.merged
@@ -275,7 +238,6 @@ def add_layout(
 
 
 def find_covered(sheet: Sheet) -> list[tuple[int, int]]:
-    """Return the cells with content under a merged range, except the first."""
     covered = []
     for block in sheet.merged:
         height = block.last_row - block.first_row + 1
@@ -287,7 +249,6 @@ def find_covered(sheet: Sheet) -> list[tuple[int, int]]:
                 for column in range(block.first_column, block.last_column + 1)
             )
         else:
-            # A range can cover whole columns, with millions of empty cells.
             positions = (position for position in sheet.cells if position in block)
         for position in positions:
             is_first = position == (block.first_row, block.first_column)

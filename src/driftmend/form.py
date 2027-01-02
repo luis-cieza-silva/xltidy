@@ -1,8 +1,4 @@
-"""Describe the form of a sheet: its header, its columns and its unit, not its figures.
-
-Two files of a report have other figures every time. What must be the same, for a
-script to read both, is where each column is and what it is called.
-"""
+"""Describe the form of a sheet: its header, its columns and its unit."""
 
 import re
 import unicodedata
@@ -27,13 +23,11 @@ from driftmend._shared import find_covered, undo_wrong_encoding
 from driftmend._units import find_unit_phrase, find_unit_scale
 from driftmend.book import CellType, Range, Sheet
 
-# Marks of a footnote at the end of a name: "[1]", "(2)", "1/" and "*".
 _FOOTNOTE = re.compile(r"\s*(?:\[\w{1,2}\]|\(\d{1,2}\)|(?<!\w)\d{1,2}/|\*+)\s*$")
 _NOT_A_WORD = re.compile(r"(?:[^\w#%$€£+<>=]|_)+")
-# A space that nobody sees: at the start, at the end, repeated, or of another kind.
 _LINE_BREAK = re.compile(r"\r\n?|\n")
 _HIDDEN_SPACE = re.compile(r"^ +| +$|(?<= ) +")
-# A row with this part of the usual figures of a row already has data.
+# A row with this part of the usual figures already has data.
 _ENOUGH_FIGURES = 0.5
 _ENOUGH_TEXTS = 0.6
 
@@ -41,9 +35,7 @@ _ENOUGH_TEXTS = 0.6
 @dataclass(frozen=True, slots=True)
 class Column:
     index: int
-    # From the top of the header to the bottom: ("Imports", "Amount").
     names: tuple[str, ...]
-    # The same with all their spaces and line breaks, as a script has to write them.
     written: tuple[str, ...] = field(default=(), compare=False)
 
     @property
@@ -56,17 +48,14 @@ class Column:
 
     @property
     def group(self) -> tuple[str, ...]:
-        """The names above the last one, which it can share with its neighbors."""
         return self.names[:-1]
 
     @property
     def key(self) -> str:
-        """The name to look for it in another file, without what is only style."""
         return simplify(self._full_name)
 
     @property
     def exact_key(self) -> str:
-        """The same, with which period it is: "sales 2024" and not "sales #"."""
         return simplify_exactly(self._full_name)
 
     @property
@@ -79,25 +68,18 @@ class Form:
     sheet: str
     columns: list[Column] = field(default_factory=list)
     titles: list[str] = field(default_factory=list)
-    # The first and the last row of the header, or None if there is none.
     header: tuple[int, int] | None = None
     first_data_row: int | None = None
     unit: str | None = None
     scale: int | None = None
-    # What the rows are, simplified, and as they are written.
     row_labels: dict[str, str] = field(default_factory=dict)
-    # The different texts, simplified, of each column that has mostly texts, by index.
     texts: dict[int, frozenset[str]] = field(default_factory=dict)
-    # All the texts of the sheet, simplified, to find it again in another file.
     words: frozenset[str] = frozenset()
-    # The texts with letters that a wrong encoding damaged, by row and column.
     damaged: dict[tuple[int, int], str] = field(default_factory=dict)
-    # There is another table below, with its own header, that is not described.
     has_more_tables: bool = False
 
     @property
     def is_table(self) -> bool:
-        """Tell whether it has columns to compare. A sheet of notes has only one."""
         return len(self.columns) > 1
 
     @property
@@ -106,7 +88,6 @@ class Form:
 
 
 def tell_names(before: Column, after: Column) -> str:
-    """Say that a name is now another one, also if both look the same."""
     was, now = (_show_name(column) for column in (before, after))
     text = f'"{was}" is now "{now}"'
     if unicodedata.normalize("NFKC", was) == unicodedata.normalize("NFKC", now):
@@ -115,7 +96,6 @@ def tell_names(before: Column, after: Column) -> str:
 
 
 def _show_name(column: Column) -> str:
-    """Return the name with a mark in each space that nobody sees."""
     return " › ".join(map(_mark_spaces, column.written or column.names))
 
 
@@ -137,19 +117,15 @@ def _mark_character(letter: str) -> str:
 
 
 def is_damaged(text: str) -> bool:
-    """Tell whether its letters were read with another encoding."""
-    # "\ufffd" is what is left of a letter that could not be read.
     return "\ufffd" in text or undo_wrong_encoding(text) != text
 
 
 def repair_letters(text: str) -> str | None:
-    """Return the text as it was, or None if it is not known."""
     right = undo_wrong_encoding(text)
     return right if right != text and "\ufffd" not in right else None
 
 
 def tell_damaged(damaged: dict[tuple[int, int], str]) -> str:
-    """Say how many texts have damaged letters, and which one is the first."""
     place, text = next(iter(damaged.items()))
     count = "1 text has" if len(damaged) == 1 else f"{len(damaged):,} texts have"
     example = f'{name_cell(place)} is "{text}"'
@@ -164,19 +140,15 @@ def name_cell(place: tuple[int, int]) -> str:
 
 
 def simplify(text: str) -> str:
-    """Leave out capital letters, accents, punctuation and which period it is."""
     return _NOT_A_WORD.sub(" ", hide_periods(undo_wrong_encoding(text))).strip()
 
 
 def simplify_exactly(text: str) -> str:
-    """Do the same, but leave which period it is."""
     text = _FOOTNOTE.sub("", undo_wrong_encoding(text))
     return _NOT_A_WORD.sub(" ", simplify_letters(text)).strip()
 
 
 class _Cells:
-    """What Excel shows in the cells of a sheet, with the merged ranges."""
-
     def __init__(self, sheet: Sheet):
         covered = set(find_covered(sheet))
         self.rows: dict[int, dict[int, object]] = defaultdict(dict)
@@ -198,7 +170,6 @@ class _Cells:
         return self._merged.get((row, column))
 
     def count_figures(self, row: int) -> int:
-        """Count the numbers that are not years or the number of each column."""
         numbers = self.numbers.get(row, [])
         if None in numbers:
             return len(numbers)
@@ -207,7 +178,6 @@ class _Cells:
         return 0 if self.only_counts_columns(row) else len(numbers)
 
     def only_counts_columns(self, row: int) -> bool:
-        """Tell whether a row is 1, 2, 3..., to name the columns by their number."""
         numbers = self.numbers.get(row, [])
         if (
             len(numbers) < 3
@@ -220,7 +190,6 @@ class _Cells:
 
 
 def describe(sheet: Sheet) -> Form | None:
-    """Return the form of a sheet, or None if it is empty."""
     cells = _Cells(sheet)
     if not cells.rows:
         return None
@@ -243,8 +212,6 @@ def describe(sheet: Sheet) -> Form | None:
         for column, value in cells.rows[row].items()
         if isinstance(value, int | float) and not isinstance(value, bool) and value
     )
-    # Without a name, only the labels on the left and the columns of figures are part of
-    # the table. The others are a space, have a note or repeat the labels to print them.
     form.columns = [
         Column(
             column, tuple(map(_as_text, names.get(column, ()))), names.get(column, ())
@@ -279,10 +246,6 @@ def describe(sheet: Sheet) -> Form | None:
 
 
 def _find_texts(cells: _Cells, data: list[int]) -> dict[int, frozenset[str]]:
-    """Return what the columns of texts say, to know them if their name changes.
-
-    A figure saved as text, such as "1,234.56", is another one each time.
-    """
     found, others = defaultdict(set), Counter()
     count = Counter()
     for row in data:
@@ -312,7 +275,6 @@ def _find_first_data_row(cells: _Cells) -> int:
         enough = max(1, median(figures.values()) * _ENOUGH_FIGURES)
         first = next(row for row, count in figures.items() if count >= enough)
         return _find_incomplete_rows(cells, first)
-    # Only texts: the header is the first row that is about as long as the longest.
     longest = max(map(len, cells.rows.values()))
     rows = list(cells.rows)
     header = next(
@@ -324,12 +286,10 @@ def _find_first_data_row(cells: _Cells) -> int:
 
 
 def _find_incomplete_rows(cells: _Cells, first: int) -> int:
-    """Return the first row with data, also if most of its figures are missing."""
     left = min(cells.columns)
     for row in sorted((row for row in cells.rows if row < first), reverse=True):
         values = cells.rows[row]
         if list(values) == [left]:
-            # The name of a group of rows, or a title.
             continue
         rest = [values[column] for column in sorted(values)]
         while rest and isinstance(rest[0], str) and not is_mark(rest[0]):
@@ -353,16 +313,13 @@ def _find_incomplete_rows(cells: _Cells, first: int) -> int:
 def _divide(
     cells: _Cells, above: list[int], first_data: int
 ) -> tuple[list[int], list[int]]:
-    """Divide the rows above the data in titles and header."""
     count = 0
     for number, row in enumerate(above, start=1):
         if _is_title(cells, row):
             count = number
-        # A text alone in another column is a title only if another title comes next.
         elif not count or len(cells.rows[row]) > 1:
             break
     titles, header = above[:count], above[count:]
-    # The name of the first group of rows is not a line of the header.
     first = min(cells.columns)
     while len(header) > 1 and set(cells.rows[header[-1]]) == {first}:
         header.pop()
@@ -374,7 +331,6 @@ def _divide(
 
 
 def _is_title(cells: _Cells, row: int) -> bool:
-    """Tell whether a row is a title: one text, that can be repeated to print it."""
     values = cells.rows[row]
     if len({_as_title(value) for value in values.values()}) > 1:
         return False
@@ -388,7 +344,6 @@ def _is_title(cells: _Cells, row: int) -> bool:
 
 
 def _is_header(cells: _Cells, row: int, labels: set[int], form: Form) -> bool:
-    """Tell whether a row among the data has names for most of the columns."""
     if cells.numbers.get(row):
         return False
     names = [
@@ -397,12 +352,10 @@ def _is_header(cells: _Cells, row: int, labels: set[int], form: Form) -> bool:
         if column not in labels and isinstance(value, str) and not is_mark(value)
     ]
     others = len(form.columns) - len(labels)
-    # The same text in every column says that there are no figures.
     return len(names) >= max(2, others * _ENOUGH_FIGURES) and len(set(names)) > 1
 
 
 def _find_label_columns(cells: _Cells, data: list[int]) -> set[int]:
-    """Return the columns on the left whose data is mostly text."""
     texts, all_values = Counter(), Counter()
     for row in data:
         for column, value in cells.rows[row].items():
@@ -419,10 +372,6 @@ def _find_label_columns(cells: _Cells, data: list[int]) -> set[int]:
 def _name_columns(
     cells: _Cells, header: list[int], labels: set[int]
 ) -> dict[int, tuple[str, ...]]:
-    """Return the names of each column as they are written, from the top to the bottom.
-
-    A name above several columns is often only in the first one, merged or not.
-    """
     lines: dict[int, dict[int, str]] = {row: {} for row in header}
     merged = set()
     for row in header:
@@ -437,20 +386,16 @@ def _name_columns(
                         if block:
                             merged.add((line, covered))
     names = {}
-    # The names that go on to the right, by line of the header.
     open_names: dict[int, str] = {}
     for column in range(min(cells.columns), max(cells.columns) + 1):
         for number, row in enumerate(header):
             text = lines[row].get(column)
             is_new = column in cells.rows[row]
-            # Another name above starts another group, so the ones below end. They also
-            # end with a merged range above.
             if is_new or (text is None and (row, column - 1) in merged):
                 for below in header[number:]:
                     open_names.pop(below, None)
             if is_new and column not in labels and (row, column) not in merged:
                 open_names[row] = text
-        # Only a column with a name of its own is below the others.
         has_own = any(column in lines[row] for row in header)
         found = []
         for number, row in enumerate(header):
@@ -470,14 +415,12 @@ def _as_text(value: object) -> str:
 
 
 def _as_title(value: object) -> object:
-    """Return the same for a date and for the number that Excel keeps for it."""
     if isinstance(value, datetime):
         return to_excel(value)
     return value if isinstance(value, int | float) else _as_text(value)
 
 
 def count_shared(some: Iterable[str], others: Iterable[str]) -> float:
-    """Return the part that two lists have in common, from 0 to 1."""
     a, b = Counter(iter(some)), Counter(iter(others))
     total = max(a.total(), b.total())
     return (a & b).total() / total if total else 0.0

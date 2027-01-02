@@ -18,7 +18,6 @@ CITIES = ["Lima", "Ica", "Cusco", "Puno", "Tacna", "Piura"]
 
 
 def make_sheet(name="Data", seed=1, title="Sales", cities=CITIES, years=YEARS):
-    """Return a table with a code and a name in each row, and a year in each column."""
     chosen = random.Random(seed)
     sheet = Sheet(name, 1)
     add(sheet, 1, 1, title)
@@ -108,7 +107,6 @@ def test_a_single_change_is_always_there(edit, expected):
     edit(after)
 
     assert expected in describe(compare_sheets(before, after))
-    # The other way, there is a change in the same place.
     assert expected[1] in [", ".join(c.places) for c in compare_sheets(after, before)]
 
 
@@ -120,7 +118,6 @@ def test_a_figure_that_changes_alone_is_there_with_its_value():
 
 
 def test_every_year_changes():
-    """All the numbers of the line are different, as in a line of figures."""
     after = make_sheet(seed=2, years=range(2017, 2021))
 
     changes = describe(compare_sheets(make_sheet(), after))
@@ -170,7 +167,6 @@ def test_equal_texts_are_together_and_equal_figures_do_not_cut_a_range():
 
 
 def test_everything_that_changes_is_in_a_range():
-    """Whoever reads only the changes trusts that the rest is the same."""
     chosen = random.Random(5)
     values = ["", " ", "Ica", "Lima", "n.d.", 0, 1, 2021, 2022, 0.5, 31_415]
     for _ in range(300):
@@ -221,7 +217,6 @@ def test_sheets_with_the_same_layout():
 
 
 def test_a_sheet_is_read_whole_if_it_saves_more_in_the_next_ones():
-    """The list of cities changed in 2022, and each later year would repeat it."""
     first = [f"City of the old list {n}" for n in range(20)]
     second = [*first[:10], *(f"City of the new list {n}" for n in range(10))]
     sheets = [make_sheet("2020", 1, cities=first), make_sheet("2021", 2, cities=first)]
@@ -232,7 +227,6 @@ def test_a_sheet_is_read_whole_if_it_saves_more_in_the_next_ones():
     assert similar["2021"].name == "2020"
     assert "2022" not in similar
     assert {similar[str(year)].name for year in range(2023, 2040)} == {"2022"}
-    # With only one more, it is shorter to read what changes.
     assert find_similar(sheets[:3])["2022"].name == "2020"
 
 
@@ -255,7 +249,6 @@ def test_many_sheets_are_fast():
     cities = [f"City {n}" for n in range(150)]
     sheets = []
     for number in range(150):
-        # A tenth of the cities change in each sheet.
         names = [f"{c} {number}" if n % 10 == 0 else c for n, c in enumerate(cities)]
         sheets.append(make_sheet(str(number), number, cities=names))
 

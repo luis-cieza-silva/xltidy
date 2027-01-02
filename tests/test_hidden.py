@@ -22,7 +22,6 @@ def describe(sheet):
 
 def test_nothing_is_hidden():
     assert describe(make_sheet(YEARS)) == []
-    # Hidden, but empty.
     assert describe(make_sheet(YEARS, hidden_columns={5})) == []
 
 

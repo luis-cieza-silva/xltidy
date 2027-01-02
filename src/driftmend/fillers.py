@@ -1,8 +1,4 @@
-"""Find numbers that stand in for missing data, such as -999999.999.
-
-They look like data, so they can end up in a table, in a sum or in an average. Nothing
-here changes them: a person has to decide.
-"""
+"""Find numbers that stand in for missing data, such as -999999.999."""
 
 from collections import Counter
 from dataclasses import dataclass, field
@@ -17,23 +13,20 @@ from driftmend.book import (
     WarningKind,
 )
 
-# With more digits, it is a -100 that a calculation left as -99.99999999999999.
+# With more digits, it is a rounding error, such as -99.99999999999999.
 _MAX_DIGITS = 14
-# A sum of a short one, such as -198, is too common to say anything.
+# A shorter sum, such as -198, is too common to say anything.
 _MIN_DIGITS_FOR_SUMS = 6
 _MAX_SUMMED = 1000
 
 
 @dataclass(slots=True)
 class Fillers:
-    # The cells of each number that repeats, by sheet.
     repeated: dict[float, dict[str, list[Cell]]] = field(default_factory=dict)
-    # The cells with a sum of them, by the number and the sheet.
     sums: dict[float, dict[str, list[Cell]]] = field(default_factory=dict)
 
 
 def is_all_nines(value: CellValue) -> bool:
-    """Tell whether it is a negative number made only of nines, from -99."""
     if isinstance(value, bool) or not isinstance(value, int | float) or value > -99:
         return False
     digits = _digits(value)
@@ -41,7 +34,6 @@ def is_all_nines(value: CellValue) -> bool:
 
 
 def find_fillers(book: Book) -> Fillers:
-    """Find the numbers made only of nines that repeat in the file, and their sums."""
     numbers = [
         (sheet.name, cell)
         for sheet in book.sheets
@@ -51,7 +43,6 @@ def find_fillers(book: Book) -> Fillers:
     counts = Counter(cell.value for _, cell in numbers if is_all_nines(cell.value))
     repeated = {value for value, count in counts.items() if count > 1}
     long = [v for v in repeated if len(_digits(v)) >= _MIN_DIGITS_FOR_SUMS]
-    # Ten times -999999.999 is -9999999.99, which is also made only of nines.
     long = [v for v in long if not any(_is_sum(v, other) for other in long)]
     repeated -= {v for v in repeated if any(_is_sum(v, other) for other in long)}
 
@@ -101,7 +92,6 @@ def _digits(value: float) -> str:
 
 
 def _plain(value: float) -> str:
-    """Write a number without separators or exponents."""
     return f"{Decimal(repr(value)):f}"
 
 

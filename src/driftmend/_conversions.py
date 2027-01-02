@@ -5,7 +5,6 @@ from functools import lru_cache
 
 from driftmend.book import CellValue
 
-# How the publisher writes that a figure does not exist.
 _MARKS = frozenset(
     "- -- --- – — . .. ... … * n.d. n.d nd n/d n.a. n.a na n/a".split()
     + "s.d. s/d s.i. s/i".split()
@@ -22,5 +21,4 @@ def is_mark(content: CellValue) -> bool:
 
 @lru_cache(maxsize=50_000)
 def _clean(text: str) -> str:
-    """Join lines and extra spaces, and write each accent in one way."""
     return " ".join(unicodedata.normalize("NFC", text).split())

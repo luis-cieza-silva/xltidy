@@ -1,8 +1,4 @@
-"""What people see in the terminal.
-
-It leaves out details to be easy to read. AI agents get everything, in plain text or
-JSON, from `inspection` and `compare_view`.
-"""
+"""What people see in the terminal."""
 
 import shlex
 from collections.abc import Collection, Sequence
@@ -31,18 +27,13 @@ _LABEL_WIDTH = 14
 _ROW_WIDTH = 10
 _MAX_CELL_WIDTH = 24
 _MIN_CELL_WIDTH = 3
-# Not every terminal can show these.
 _SYMBOLS = {"…": "..."}
 
 
 class Screen:
-    """Prints to the terminal, with colors only if it has them."""
-
     def __init__(self, console: Console | None = None):
         self._console = console or Console(highlight=False)
         self._shortened_numbers = False
-
-    # compare, check and run
 
     def show_page(self, page: Page) -> None:
         self._print()
@@ -56,7 +47,6 @@ class Screen:
             style = "" if part.title else part.style.replace("bold", "")
             before: str | Row = ""
             for text in part.lines:
-                # What to do is apart from the error and from its place.
                 if _is_action(text) and isinstance(before, Row):
                     if not _is_action(before) or before.label == "Fix":
                         self._print()
@@ -80,10 +70,7 @@ class Screen:
         line = self._text(_one_line(text), style)
         self._console.print(Padding(line, (0, 0, 0, 2), expand=False))
 
-    # inspect
-
     def show_summary(self, book: Book, path: str) -> None:
-        """Show what to review, which sheets there are and some rows of one."""
         notes = find_notes(book)
         self._show_file(book.name, len(book.sheets))
         self._show_notes(notes)
@@ -108,17 +95,14 @@ class Screen:
         self._show_sheets(sheets["sheets"])
 
     def show_text(self, text: str) -> None:
-        """Print a text that is already short, without cutting its lines."""
         self._print()
         for line in text.split("\n"):
             self._print_whole(_make_printable(line), style="")
         self._print()
 
     def show_sheet(self, data: dict, book: Book) -> None:
-        """Show the cells of one sheet, placed as in Excel."""
         name = data["sheets"][0]["name"]
         sheet = next(sheet for sheet in book.sheets if sheet.name == name)
-        # Those of the request, such as a name that is also a position.
         known = {warning.message for warning in book.warnings}
         more = [w["message"] for w in data["warnings"] if w["message"] not in known]
         self._show_file(book.name, len(book.sheets))
@@ -149,10 +133,8 @@ class Screen:
         self._console.print(line)
 
     def _show_notes(self, notes: Sequence[Note]) -> None:
-        """Show each thing to review, and the minor ones in less space."""
         if not notes:
             self._print("Nothing to review", style="green")
-            # It knows a list of problems, and there can be others.
             self._print("  It does not check if the values are right.", style="dim")
             self._print()
             return
@@ -250,7 +232,6 @@ class Screen:
     def _show_cells(
         self, cells: Sequence[dict], hidden_rows: Collection[int] = ()
     ) -> None:
-        """Place the cells as in Excel: a long text uses the empty cells next to it."""
         rows: dict[int, dict[int, dict]] = {}
         for cell in cells:
             column, row, _, _ = range_boundaries(cell["cell"])
@@ -306,7 +287,6 @@ class Screen:
         self._print()
 
     def _place(self, number, row, shown, widths, side, texts) -> Text:
-        """Return a row as a line with the width of the terminal."""
         line = Text(f"{number:>{side}}", style="dim")
         index = 0
         while index < len(shown):
@@ -341,27 +321,20 @@ class Screen:
             return "(not calculated)"
         text = self._format(cell["value"])
         if cell["type"] == CellType.DATE:
-            # It comes as "2026-08-31T00:00:00". Write it as Excel does.
             text = text.removesuffix("T00:00:00").replace("T", " ")
         indent = "  " * cell.get("indent", 0)
         end = "…" if "characters_left_out" in cell else ""
-        # The width of the columns depends on what the terminal can show.
         return self._symbols(indent + text + end)
 
-    # Common
-
     def _format(self, value: CellValue) -> str:
-        """Return a value as a person writes it. Long decimals are rounded."""
         if value is None:
             return ""
         if isinstance(value, bool):
             return str(value).upper()
         if isinstance(value, int):
-            # Without separators in short ones, which can be years.
             return f"{value:,}" if abs(value) >= 10_000 else str(value)
         if isinstance(value, float):
             if is_all_nines(value):
-                # Rounded to -1,000,000.00 it would look like a normal figure.
                 return f"{value:,}"
             decimals = 2 if abs(value) >= 100 else 4
             text = f"{value:,.{decimals}f}"
@@ -389,14 +362,12 @@ class Screen:
         self._console.print(self._text(text, style))
 
     def _print_whole(self, text: str, style: str) -> None:
-        """Print without adding line breaks, so a path or a command can be copied."""
         self._console.print(self._text(text, style), soft_wrap=True)
 
     def _print_line(self, line: Text) -> None:
         self._console.print(line, no_wrap=True, overflow="ellipsis", crop=True)
 
     def _text(self, text: str, style: str = "") -> Text:
-        """Return text that is never read as styles, such as "[red]"."""
         return Text(self._symbols(text), style=style)
 
     def _symbols(self, text: str) -> str:
@@ -410,7 +381,6 @@ class Screen:
 
 
 def _one_line(text: str) -> str:
-    """Return a text without line breaks or characters that alter the terminal."""
     return _make_printable(" ".join(text.split()))
 
 

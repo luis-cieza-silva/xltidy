@@ -49,7 +49,6 @@ _IMPOSSIBLE_DATE = re.compile(
 )
 _MAX_ROWS = 1_048_576
 _MAX_COLUMNS = 16_384
-# The name of a sheet has quotes if it has spaces or symbols, and two for each one.
 _PRINT_AREA = re.compile(
     r"(?:'(?:[^']|'')+'|[^\s',!()]+)!"
     r"(?P<cells>\$?[A-Z]{1,3}\$?\d+(?::\$?[A-Z]{1,3}\$?\d+)?"
@@ -64,14 +63,12 @@ _ESCAPED_CONTROL_CHARACTER = re.compile(r"_x(00[01][0-9A-Fa-f]|005[Ff])_")
 
 
 def read_xlsx(path: Path) -> Book:
-    """Read every sheet and every cell with content."""
     try:
         with path.open("rb") as file:
             return _read(file, path.name)
     except ReadError:
         raise
     except Exception as error:
-        # A damaged file can fail anywhere inside openpyxl.
         raise ReadError(f"{path.name} cannot be read: {error}") from error
 
 
@@ -115,7 +112,6 @@ def _read_print_areas(reader: ExcelReader) -> dict[int, list[Range]]:
     for index, names in reader.parser.defined_names.by_sheet().items():
         name = names.get("_xlnm.Print_Area")
         text = (name.value or "") if name else ""
-        # A formula, or an area that was deleted, is not a list of ranges.
         if index == "global" or not _PRINT_AREAS.fullmatch(text):
             continue
         areas[index + 1] = [
@@ -125,7 +121,6 @@ def _read_print_areas(reader: ExcelReader) -> dict[int, list[Range]]:
 
 
 def _parse_area(text: str) -> Range:
-    """Read a range such as $A$1:$F$40, or whole columns or rows, such as $A:$C."""
     left, top, right, bottom = range_boundaries(text)
     return Range(top or 1, left or 1, bottom or _MAX_ROWS, right or _MAX_COLUMNS)
 
@@ -138,17 +133,14 @@ def _open(file: BinaryIO, *, saved_values: bool) -> ExcelReader:
     file.seek(0)
     reader = ExcelReader(file, read_only=True, data_only=saved_values, keep_links=False)
     with warnings.catch_warnings():
-        # About features that do not change the values, such as styles.
         warnings.simplefilter("ignore")
         reader.read()
     return reader
 
 
 def _find_formulas(file: BinaryIO) -> dict[str, set[tuple[int, int]]]:
-    """Return the position of the formulas in each sheet."""
     with closing(_open(file, saved_values=False).wb) as workbook:
         with warnings.catch_warnings():
-            # The same warnings appear, and are handled, when reading the values.
             warnings.simplefilter("ignore")
             return {
                 source.title: {
@@ -189,7 +181,6 @@ def _stored_cells(source, layout: dict | None = None) -> Iterator[dict]:
 def _read_cells(
     source, sheet: Sheet, formulas: set[tuple[int, int]]
 ) -> list[BookWarning]:
-    """Fill the sheet and return the warnings about its cells."""
     workbook = source.parent
     colors = XlsxColors(workbook.loaded_theme, workbook._colors)
 
@@ -238,7 +229,6 @@ def _read_cells(
 
 
 def _convert(stored: dict, *, is_formula: bool) -> tuple[CellValue, CellType] | None:
-    """Return the value and type of a cell, or None if it has no content."""
     value: CellValue = stored["value"]
     if value is None or value == "":
         # Type "str" means that the formula was calculated and gave empty text.
@@ -302,7 +292,6 @@ def _is_on(value: str | None) -> bool:
 
 
 def _restore_impossible_dates(sheet: Sheet, caught: list) -> list[str]:
-    """Put back the numbers that openpyxl replaced with an error."""
     numbers = {}
     for warning in caught:
         if match := _IMPOSSIBLE_DATE.match(str(warning.message)):
@@ -328,7 +317,6 @@ def _asks_to_recalculate(reader: ExcelReader) -> bool:
 
 
 def _warn_about_placeholders(book: Book, formulas: dict[str, set]) -> list[BookWarning]:
-    """Warn when the saved results of formulas may be placeholders, such as 0."""
     found = []
     for sheet in book.sheets:
         saved = [

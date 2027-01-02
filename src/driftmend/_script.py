@@ -1,8 +1,4 @@
-"""Run a script many times to know what it uses of a file. It runs in another process.
-
-The figures of one column are changed in memory, and the script runs again. If its table
-is not the same, it uses that column. The files and the script are never changed.
-"""
+"""Run a script many times to know what it uses of a file."""
 
 import contextlib
 import importlib.util
@@ -27,29 +23,20 @@ from driftmend._figures import (
 )
 
 FUNCTION = "transform"
-# How many columns are changed at once. Only a group that matters is divided.
 _GROUP = 16
-# How many rows are changed one by one at the start and at the end of the data.
 _EDGE = 12
 _MAX_MESSAGE = 2_000
-# The table of the script has other columns, other rows or could not be made.
 _WHOLE = "*"
-# It gets the sheet, the rows and the columns to change.
 _FindEffect = Callable[..., list[str]]
 
 
 @dataclass(frozen=True, slots=True)
 class _Change:
-    """Which cells have another value, from 0. Without columns, all of the row."""
-
     sheet: str
     rows: Sequence[int]
     columns: Sequence[int] | None = None
     only_figures: bool = False
-    # Each row has another kind of change, and not all the same one.
     is_mixed: bool = False
-    # The figures that are saved as text are numbers, and nothing else changes. It has
-    # the decimal mark of each column.
     marks: dict[int, str] | None = None
 
     def apply(self, cells: list[list]) -> None:
@@ -75,13 +62,10 @@ class _Change:
 
 
 class _Workbooks:
-    """Keep what pandas reads of each workbook, and give it with some changes."""
-
     def __init__(self):
         self.target = ""
         self._books: dict[tuple, object] = {}
         self._cells: dict[tuple[str, str], list[list]] = {}
-        # The sheets of the target that the script read.
         self.read: set[str] = set()
         self.change: _Change | None = None
 
@@ -89,7 +73,6 @@ class _Workbooks:
         return self._cells[self.target, sheet]
 
     def install(self) -> None:
-        """Put this between pandas and the library that reads the file."""
         from pandas import ExcelFile
 
         for reader in set(ExcelFile._engines.values()):
@@ -124,7 +107,6 @@ class _Workbooks:
             is_target = path == self.target
             if is_target:
                 self.read.add(name)
-            # pandas can write in these lists.
             cells = [list(row) for row in cells]
             if is_target and self.change and self.change.sheet == name:
                 self.change.apply(cells)
@@ -138,7 +120,6 @@ def _resolve(path: object) -> str:
 
 
 def change_value(value: object) -> object:
-    """Return another value of the same type, or the same one if it is empty."""
     if isinstance(value, bool):
         return not value
     if isinstance(value, int | float):
@@ -153,11 +134,6 @@ def change_value(value: object) -> object:
 
 
 def mix_value(value: object, position: int) -> object:
-    """Change which values are empty, repeated or negative, and their order.
-
-    A script can use a column only to choose rows or to sort them. There, adding the
-    same to all the values changes nothing.
-    """
     if value in ("", None):
         return value
     kind = position % 4
@@ -179,7 +155,6 @@ class _Script:
         self._path = path
         self._workbooks = workbooks
         self.runs = 0
-        # A copy that is tested in another folder needs what is next to the real one.
         sys.path[:0] = [str(path.parent), *([folder] if folder else [])]
         spec = importlib.util.spec_from_file_location("transform_script", path)
         module = importlib.util.module_from_spec(spec)
@@ -192,7 +167,6 @@ class _Script:
             )
 
     def make_table(self, file: str):
-        """Return the table exactly as the script makes it."""
         import pandas as pd
 
         self.runs += 1
@@ -204,11 +178,9 @@ class _Script:
         return table
 
     def run(self, file: str):
-        """Return the table that the script makes, as it is delivered."""
         return show_index(self.make_table(file))
 
     def describe(self, error: BaseException) -> dict:
-        """Return what happened, and the last line of the script that was running."""
         frames = traceback.extract_tb(error.__traceback__)
         own = [f for f in frames if _resolve(f.filename) == _resolve(self._path)]
         return _describe(error, own[-1].lineno if own else None)
@@ -222,26 +194,17 @@ def _name_index(table) -> list[str]:
 
 
 def _has_row_numbers(table) -> bool:
-    """Tell whether the index is only the number of each row.
-
-    It has gaps or another order after choosing or sorting rows, and says nothing.
-    """
     index = table.index
     return index.nlevels == 1 and index.name is None and index.dtype.kind in "iu"
 
 
 def show_index(table):
-    """Return the table with its index as columns, only if it says something."""
     if _has_row_numbers(table):
         return table
     return table.reset_index(allow_duplicates=True, names=_name_index(table))
 
 
 def _save_table(table, path: str) -> list[int]:
-    """Save it as CSV.
-
-    Return the first values of the index that was left out, if it is not 0, 1, 2...
-    """
     show_index(table).to_csv(path, index=False, lineterminator="\n")
     index = table.index
     is_plain = list(index) == list(range(len(index)))
@@ -264,7 +227,6 @@ def _describe(error: BaseException, line: int | None) -> dict:
 
 
 def _find_differences(table, other) -> list[str]:
-    """Return the columns that are not the same, or `*` if all of it can be other."""
     names = [str(name) for name in table.columns]
     if names != [str(name) for name in other.columns] or len(table) != len(other):
         return [_WHOLE]
@@ -278,7 +240,6 @@ def _find_differences(table, other) -> list[str]:
 
 
 def _is_written_alike(table, other) -> bool:
-    """Tell whether both tables say the same, as "2074" and 2074 do in a CSV file."""
     if _find_differences(table, other) == []:
         return True
     names = [str(name) for name in table.columns]
@@ -303,7 +264,6 @@ def _is_same_figure(some: object, other: object) -> bool:
 
 
 def _have_same_values(some, others) -> bool:
-    """Compare one by one, because a column can change its type and not its values."""
     return all(
         (a is b) or (a == b) is True or bool(a == b) or (a != a and b != b)
         for a, b in zip(some.astype(object), others.astype(object), strict=True)
@@ -313,14 +273,12 @@ def _have_same_values(some, others) -> bool:
 def _examine(
     script: _Script, workbooks: _Workbooks, file: str, first_rows: dict, plain=None
 ) -> dict:
-    """Return the table that the script makes of a file, and what it uses to make it."""
     workbooks.read.clear()
     table = script.run(file)
     answer: dict = {
         "columns": [str(name) for name in table.columns],
         "rows": len(table),
         "is_repeatable": not _find_differences(table, script.run(file)),
-        # The same as without this program between pandas and the file.
         "is_plain": plain is None or not _find_differences(show_index(plain), table),
         "sheets": {},
     }
@@ -332,7 +290,6 @@ def _examine(
         try:
             return _find_differences(table, script.run(file))
         except (Exception, SystemExit):
-            # It cannot work without that data, so it uses it.
             return [_WHOLE]
         finally:
             workbooks.change = None
@@ -364,7 +321,6 @@ def _examine(
 
 
 def _find_marks(cells: list[list], data: range) -> dict[int, dict]:
-    """Return the columns with figures saved as text: their rows and decimal mark."""
     columns: dict[int, dict] = {}
     codes = set()
     for row in data:
@@ -376,8 +332,6 @@ def _find_marks(cells: list[list], data: range) -> dict[int, dict]:
     columns = {c: found for c, found in columns.items() if c not in codes}
     for column, found in columns.items():
         found["mark"] = find_mark(cells[row][column] for row in found["rows"])
-    # If the decimal mark of the other columns is the comma, "1.234" is a thousand. If
-    # it is the period, it is still not known: all have just three digits after it.
     known = {found["mark"] for found in columns.values()} & {COMMA, PERIOD}
     for column, found in columns.items():
         if _is_unknown(found) and len(known) == 1 and not known & {*found["mark"]}:
@@ -397,17 +351,9 @@ def _find_misread(
     data: range,
     table=None,
 ) -> dict[str, dict]:
-    """Return the columns with figures saved as text that are perhaps not read well.
-
-    They are read well if the table is the same when they are numbers. Without a table,
-    the script stopped, and they are the reason if it works when they are numbers.
-
-    If the decimal mark is not known, `taken` is the one that the script takes.
-    """
     columns = _find_marks(workbooks.get_cells(sheet), data)
 
     def matters(some: list[int], mark: str | None = None) -> bool | None:
-        """Tell whether the table is another one. None if the script stops."""
         marks = {c: mark or _get_mark(columns[c]) for c in some}
         workbooks.change = _Change(sheet, data, some, marks=marks)
         try:
@@ -422,10 +368,8 @@ def _find_misread(
     known = [column for column in columns if column not in unknown]
     taken: dict[int, str | None] = {}
     if together := bool(known) and matters(known):
-        # Alone, perhaps none is enough: the script needs all of them.
         taken = dict.fromkeys([c for c in known if matters([c])] or known)
     elif together is None:
-        # One of them can be a code that has to be a text.
         taken = dict.fromkeys(c for c in known if matters([c]))
     for column in unknown:
         ways = {mark: matters([column], mark) for mark in (COMMA, PERIOD)}
@@ -454,7 +398,6 @@ def _get_mark(found: dict) -> str:
 def _find_used(
     sheet: str, cells: list[list], data: range, find_effect: _FindEffect
 ) -> dict[int, list[str]]:
-    """Return the columns that change the table, and what they change of it."""
     width = max(map(len, cells), default=0)
     filled = [
         c
@@ -484,7 +427,6 @@ def _find_used(
 def _count_unused_rows(
     sheet: str, cells: list[list], rows: range, find_effect: _FindEffect
 ) -> int:
-    """Count the rows with figures, at one end of the data, that are not used."""
     return sum(
         not find_effect(sheet, [row], only_figures=True)
         for row in rows[:_EDGE]
@@ -495,13 +437,11 @@ def _count_unused_rows(
 def _count_header_as_data(
     sheet: str, cells: list[list], first: int, find_effect: _FindEffect
 ) -> int:
-    """Count the rows above the data, such as the names, that are rows of the table."""
     effects = [
         find_effect(sheet, [row])
         for row in range(max(0, first - 3), first)
         if any(value not in ("", None) for value in cells[row])
     ]
-    # With other names, a script that looks for them stops or gives other columns.
     return sum(bool(effect) and effect != [_WHOLE] for effect in effects)
 
 
@@ -514,10 +454,6 @@ def _is_figure(value: object) -> bool:
 
 
 def examine(request: dict) -> dict:
-    """Run the script with both files, and return what it uses of each one.
-
-    Before that, save the table that it makes of each file that was asked for.
-    """
     workbooks = _Workbooks()
     answer: dict = {"tables": {}}
     script = plain = None
@@ -566,7 +502,6 @@ def _describe_load(error: BaseException, request: dict) -> dict:
 
 
 def main() -> None:
-    # Keep the real output, and send what the script prints to standard error.
     output = os.fdopen(os.dup(1), "wb")
     os.dup2(2, 1)
     answer = examine(json.load(sys.stdin.buffer))

@@ -1,5 +1,3 @@
-"""What a person reads after `check` and `run`."""
-
 from dataclasses import replace
 
 import pytest

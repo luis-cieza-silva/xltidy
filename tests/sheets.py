@@ -1,10 +1,7 @@
-"""Sheets written here, without a file."""
-
 from driftmend.book import Cell, CellType, Sheet
 
 
 def make_sheet(rows, name="Data", **options):
-    """Build a sheet from rows of values. None is an empty cell."""
     sheet = Sheet(name, 1, **options)
     for row, values in enumerate(rows, start=1):
         for column, value in enumerate(values, start=1):

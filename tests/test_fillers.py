@@ -31,7 +31,6 @@ def test_a_repeated_number_of_nines_is_found(number):
     "number",
     [
         *(99, 999999.999, -9, -9.9, -0.99, -98, -1000),
-        # A -100 after a calculation.
         -99.99999999999999,
     ],
 )

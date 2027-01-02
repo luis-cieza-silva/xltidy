@@ -94,7 +94,6 @@ def test_sample_shortens_long_texts_and_says_so():
     book = make_cells(Cell(1, 1, "x" * 130, CellType.TEXT))
 
     assert f'A1 "{"x" * 100}" [+30 characters]' in render(summarize(book))
-    # The detail has the full text.
     assert f'A1 "{"x" * 130}"' in render(show_cells(book, None, None))
 
 
@@ -142,7 +141,6 @@ def test_equal_warnings_are_shown_once_with_their_sheets():
     assert output.count("Divided.") == 1
     assert "9 cells: A1, A2, A3, A4, A5 and 4 more" in output
     assert "Sheets: 2005, 2006" in output
-    # The detail has only the warnings of its sheet, and those of the file.
     detail = render(show_cells(book, "2005", None))
     assert "8 cells" in detail
     assert "About the file." in detail
@@ -150,7 +148,6 @@ def test_equal_warnings_are_shown_once_with_their_sheets():
 
 
 def make_years(count, rows=20, changed=0):
-    """Return a sheet for each year, with the same labels except for some."""
     sheets = []
     for year in range(2001, 2001 + count):
         sheet = make_sheet(str(year), rows, 1, year - 2000)
@@ -194,7 +191,6 @@ def test_a_similar_sheet_with_the_same_content():
 
 
 def test_summary_says_how_many_changes_are_left_out():
-    """With many sheets, nobody must think that the summary has everything."""
     book = make_years(20, rows=400, changed=60)
 
     output = render(summarize(book))
@@ -214,7 +210,6 @@ def test_the_space_left_is_first_for_the_changes_and_then_for_the_samples():
 
     assert sheets[0]["sample"]["rows_shown"] < 13
     assert sheets[1]["changes"]["left_out"] == 0
-    # There is no space for more, and the last ones say it.
     assert sheets[-1]["changes"]["left_out"] > 0
 
 
@@ -236,7 +231,6 @@ def test_a_part_of_the_changes_says_how_many_are_left_out():
 def test_changes_in_many_places_do_not_look_complete():
     book = make_years(12, rows=400, changed=8)
     for sheet in book.sheets[1:]:
-        # The same mark in many cells that are not together.
         for row in range(20, 400, 4):
             add(sheet, row, 2, "n.d.")
 
@@ -254,7 +248,6 @@ def test_a_long_text_that_changes_is_whole_or_says_that_it_is_not():
     add(book.sheets[1], 2, 1, note)
 
     assert f'A2 "{note}"' in render(summarize(book))
-    # There is no space for it here.
     big = make_years(60, rows=100)
     for sheet in big.sheets[1:]:
         add(sheet, 2, 1, f"{note} {sheet.name}")
@@ -275,7 +268,6 @@ def test_differences_of_one_sheet_have_no_limits():
 
 
 def test_differences_of_one_sheet_have_a_size_limit_too():
-    """An agent whose tool cuts the end would believe that it has everything."""
     book = make_years(3, rows=2000, changed=450)
 
     output = render(show_differences(book, "2002"))
@@ -289,7 +281,6 @@ def test_differences_of_one_sheet_have_a_size_limit_too():
         f'    {450 - len(shown)} changes more. Use --sheet "2002" --range '
         f"A{len(shown) + 3}:B2000 to see everything."
     )
-    # Every other sheet has a command of its own.
     every = render(show_differences(book))
     assert "Showing 1 of 2 sheets" in every and '"2003"' in every
 
@@ -306,7 +297,6 @@ def test_differences_in_too_many_places_have_a_size_limit(changed):
     assert len(output) <= 12_000
     assert "[f1] in B3, B5, B7" in output and "3,989 more" in output
     assert "Part of what changes" in output
-    # From the first row, because some of the places that are left out are above.
     assert 'Use --sheet "2002" --range A1:B8000 to see everything.' in output
 
 
@@ -344,7 +334,6 @@ def test_differences_of_a_sheet_that_is_not_compared():
 
 
 def test_detail_has_a_size_limit_and_ends_with_a_whole_row():
-    """Many agents cut a long output, and then the end of a sheet is lost."""
     book = make_book(make_sheet(rows=200, columns=4, text="a long value " * 4))
 
     first = show_cells(book, None, None)
@@ -354,7 +343,6 @@ def test_detail_has_a_size_limit_and_ends_with_a_whole_row():
     last = first["cells"][-1]["cell"]
     assert last.startswith("D")
     assert f"Use --range A{int(last[1:]) + 1}:D200 to see the rest" in output
-    # Whoever asks for more cells gets them.
     assert len(show_cells(book, None, None, limit=800)["cells"]) == 800
 
 
@@ -365,7 +353,6 @@ def test_detail_of_a_row_longer_than_the_size_limit():
 
 
 def make_row(*values, row=1, **marks):
-    """Return a row of cells from the column A. None leaves its cell empty."""
     kinds = {str: CellType.TEXT, datetime: CellType.DATE}
     return [
         Cell(row, column, value, kinds.get(type(value), CellType.NUMBER), **marks)
@@ -375,7 +362,6 @@ def make_row(*values, row=1, **marks):
 
 
 def read_rows(book, **options):
-    """Return the lines of the cells, without the note about the numbers."""
     output = render(show_cells(book, None, None, short_numbers=True, **options))
     lines = output.split("\nCells in ")[1].splitlines()[1:]
     return [line.strip() for line in lines if not line.startswith("  (Long runs")]
@@ -389,7 +375,6 @@ def test_a_long_run_of_numbers_shows_the_first_and_the_last():
     ]
     output = render(show_cells(book, None, None, short_numbers=True))
     assert "To see them, add --all-numbers" in output
-    # Only the text for agents is shorter: programs and people get every number.
     whole = show_cells(book, None, None)
     assert "left_out" not in json.dumps(whole)
     assert "C1 11 | D1 12" in render(whole)
@@ -406,7 +391,6 @@ def test_a_short_run_of_numbers_is_whole():
 
 @pytest.mark.parametrize("middle", ["n.d.", None, 2024, datetime(2024, 1, 31)], ids=str)
 def test_what_is_not_a_figure_is_never_left_out(middle):
-    """A text, an empty cell or a period says something about the table."""
     [line] = read_rows(make_cells(*make_row(1, 2, 3, middle, 5, 6, 7)))
 
     assert "more numbers" not in line
@@ -461,15 +445,12 @@ def test_numbers_that_are_left_out_do_not_use_the_limit_of_cells():
     book = make_cells(*rows)
 
     assert len(read_rows(book)) == 20
-    # Without them, the size of the text is still the limit.
     longer = [c for n in range(1, 901) for c in make_row(*range(1, 11), row=n)]
     output = render(show_cells(make_cells(*longer), None, None, short_numbers=True))
     assert 10_000 < len(output) <= 12_000
     assert "to see the rest" in output
-    # With every number, the limit of cells is there even if the text is short.
     small = [c for n in range(1, 51) for c in make_row(*range(1, 23), row=n)]
     assert len(show_cells(make_cells(*small), None, None)["cells"]) == 45 * 22
-    # An explicit limit counts every cell.
     data = show_cells(book, None, None, limit=400, short_numbers=True)
     assert len(data["cells"]) == 400
 
@@ -481,7 +462,6 @@ def test_marks_of_many_cells_are_written_once():
         cells.append(
             Cell(1, column, column, CellType.NUMBER, number_format=number_format)
         )
-    # Nothing says what is in column H, so no range can cover it.
     cells.append(Cell(1, 9, 9, CellType.NUMBER, number_format="0%"))
 
     assert render(show_cells(make_cells(*cells), None, None)).endswith(
@@ -517,7 +497,6 @@ def test_detail_stops_at_the_limit_and_says_how_to_continue():
 
     first = show_cells(book, None, None, limit=7)
 
-    # Two full rows, because the third does not fit.
     assert [cell["cell"] for cell in first["cells"]][-1] == "C2"
     assert first["omitted"] == (
         "Showing 6 of 30 cells. Use --range A3:C10 to see the rest, "
@@ -629,7 +608,6 @@ def test_a_name_that_looks_like_a_position_wins():
     assert "in that position is 'Sheet1'" in by_number["warnings"][0]["message"]
     assert by_word["sheets"][0]["name"] == "Sheet1"
     assert "in that position is '2'" in by_word["warnings"][0]["message"]
-    # There is no position 2005, so there is nothing to warn about.
     assert year["sheets"][0]["name"] == "2005"
     assert year["warnings"] == []
 

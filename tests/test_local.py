@@ -38,7 +38,6 @@ def test_a_program_that_never_ends_is_stopped():
 @pytest.mark.skipif(sys.platform == "win32", reason="needs process groups")
 def test_what_it_starts_is_stopped_too(tmp_path):
     mark = tmp_path / "mark"
-    # Writes the file after two seconds, unless it is stopped before.
     child = f"import time; time.sleep(2); open({str(mark)!r}, 'w')"
     program = f"import subprocess\nsubprocess.Popen([sys.executable, '-c', {child!r}])"
 

@@ -16,7 +16,6 @@ _THOUSANDS = (
     r"(?<!\w)(?i:miles)(?= (?:[A-Z]{0,3}[$€£/]|[A-Z]{3}(?!\w)))"
     r"|(?:(?<=[$€£/])|(?<=[$€£/] ))(?i:mil|miles)(?!\w)"
 )
-# "Per thousand people" is a rate, and not the unit of a large figure.
 _SCALES = {
     scale: re.compile(rf"(?i:(?<!\w)(?<!per )(?:{words})(?!\w))")
     for scale, words in _WORDS.items()
@@ -26,7 +25,6 @@ _SCALES = {
 _MARK = "\0"
 _JOINTS = r"of |de |in |en |d['’]"
 
-# Other ways to write the same currency. "$" can also be a peso.
 _CURRENCIES = (
     frozenset("us$ usd $ dollar dollars dólar dólares dolar dolares".split()),
     frozenset("$ peso pesos".split()),
@@ -40,8 +38,6 @@ _CURRENCY = "|".join(
     for name in sorted(frozenset().union(*_CURRENCIES), key=len, reverse=True)
 )
 _ANY_SCALE = "|".join(_WORDS.values()) + "|miles|mil"
-# Where a unit is: alone, in parentheses, after a comma, after "in" or next to a
-# currency. "Cities of more than 2 million people" has none.
 _UNIT_PLACE = re.compile(
     rf"(?i)(?:^|[(\[,:;–—-] ?|(?<!\w)(?:in|en|em) )(?:{_ANY_SCALE})(?!\w)"
 )
@@ -49,21 +45,17 @@ _NEXT_TO_CURRENCY = re.compile(
     rf"(?i){_MARK} ?(?:{_JOINTS})?(?:{_CURRENCY})(?!\w)"
     rf"|(?<!\w)(?:{_CURRENCY}) ?{_MARK}"
 )
-# An amount, as in "income over 3 million dollars". A year can be before a unit, and
-# so can a number that a comma or a period ends, as in "Sales 2024, in thousands".
 _AMOUNT = re.compile(rf"(?<![\d.,])(?!(?:19|20)\d\d ?{_MARK})\d(?:[\d.,]*\d)? ?{_MARK}")
 
 
 @cache
 def find_scale(text: str) -> int | None:
-    """Return 1000 for "Thousands of dollars", or None if there is not only one."""
     _, found = _take_scales(text)
     return found.pop() if len(found) == 1 else None
 
 
 @cache
 def find_unit_phrase(text: str) -> str | None:
-    """Return "miles de soles" for "Ventas (En miles de soles)", or None."""
     if find_unit_scale(text) is None:
         return None
     starts = [m.start() for scale in _SCALES.values() for m in scale.finditer(text)]
@@ -71,7 +63,6 @@ def find_unit_phrase(text: str) -> str | None:
 
 
 def _take_scales(text: str) -> tuple[str, set[int]]:
-    """Replace the words of the scale by a mark, and return the scales."""
     text = " ".join(text.replace(_MARK, " ").split())
     found = set()
     for scale, pattern in _SCALES.items():
@@ -83,11 +74,6 @@ def _take_scales(text: str) -> tuple[str, set[int]]:
 
 @cache
 def find_unit_scale(text: str) -> int | None:
-    """Return the scale of a text that says the unit of some figures.
-
-    A title can have the same words and say something else, as in "Cities of more than
-    2 million people".
-    """
     scale = find_scale(text)
     if scale is None:
         return None

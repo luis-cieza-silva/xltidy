@@ -16,7 +16,6 @@ from driftmend.xlsx import read_xlsx
 
 _READERS = {FileType.XLSX: read_xlsx, FileType.XLS: read_xls}
 
-# What to do with the workbooks that have no reader.
 _SAVE_AS_XLSX = {
     FileType.XLSM: "Open it in Excel and save a copy as .xlsx. Macros are not copied.",
     FileType.XLSB: "Open it in Excel and save a copy as .xlsx.",
@@ -25,7 +24,6 @@ _SAVE_AS_XLSX = {
 
 
 def read_book(path: Path) -> Book:
-    """Read a workbook with the reader that fits its content, not its name."""
     file_type = detect_file_type(path)
     if file_type is FileType.UNKNOWN:
         raise ReadError(

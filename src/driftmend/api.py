@@ -26,7 +26,6 @@ from driftmend.state import FOLDER, write_whole
 if TYPE_CHECKING:
     import pandas as pd
 
-# Each sentence in one line. Who shows the text knows its own width.
 _WIDTH = 10_000
 
 
@@ -64,7 +63,6 @@ class Result:
         made = show_index(table).to_csv(index=False, lineterminator="\n")
         checked = self._run.table_hash
         if out := self._run.out:
-            # The file can have been changed by somebody else.
             checked = hashlib.sha256(Path(out).read_bytes()).hexdigest()
         if hashlib.sha256(made.encode()).hexdigest() != checked:
             raise ValueError(
@@ -161,7 +159,6 @@ def run(
 
 def _load(script: Path) -> Callable:
     script = script.resolve()
-    # A repair could have changed it after it was imported.
     sys.modules.pop(Path(name_forms_file(script)).stem, None)
     sys.path.insert(0, str(script.parent))
     try:
@@ -171,8 +168,6 @@ def _load(script: Path) -> Callable:
 
 
 def _use_own_lines(run: Run, source: Source) -> Run:
-    """Return the run with the lines of the code of the user, and not of the copy."""
-
     def change(error):
         return error and replace(error, line=source.lines.get(error.line))
 

@@ -1,5 +1,3 @@
-"""Formatting must be the same in both formats, so each test builds both files."""
-
 import re
 import zipfile
 
@@ -16,11 +14,6 @@ from driftmend.xlsx import read_xlsx
 
 @pytest.fixture
 def write(tmp_path):
-    """Build the same sheet in both formats and return both results.
-
-    `cells` holds (row, column, value, bold, indent), counting from 0.
-    """
-
     def _write(
         cells,
         merged=(),
@@ -121,7 +114,6 @@ def test_hidden_rows_and_columns_keep_their_values(write):
     xlsx, xls = write(
         [(row, column, 1, False, 0) for row in range(4) for column in range(8)],
         hidden_rows=[1],
-        # One alone, and a group.
         hidden_columns=[(1, 1), (3, 5)],
     )
 
@@ -132,7 +124,6 @@ def test_hidden_rows_and_columns_keep_their_values(write):
     assert sheet.hidden_columns == {2, 4, 5, 6}
     assert xlsx.warnings == xls.warnings
     assert len(xlsx.warnings) == 1
-    # 8 cells in the row, and 4 columns in the other 3 rows.
     assert "hidden rows or columns" in xlsx.warnings[0].message
     assert xlsx.warnings[0].sheet == "Data"
     assert len(xlsx.warnings[0].cells) == 20
@@ -160,7 +151,6 @@ def test_warns_about_rows_too_short_to_read(write):
 
 
 def test_rows_hidden_by_default(xlsx_file):
-    # Excel can hide every row that the file does not describe.
     with zipfile.ZipFile(xlsx_file) as archive:
         parts = {name: archive.read(name).decode() for name in archive.namelist()}
     part = "xl/worksheets/sheet1.xml"
@@ -232,11 +222,9 @@ def test_number_formats_that_change_what_a_person_sees(tmp_path):
 @pytest.mark.parametrize(
     ("merged", "hidden", "shown"),
     [
-        # Excel shows the value in the part of the range that is visible.
         ((0, 1, 0, 4), {"hidden_columns": [(1, 2)]}, True),
         ((0, 1, 3, 1), {"hidden_rows": [0, 1]}, True),
         ((0, 1, 1, 4), {"hidden_rows": [0], "hidden_columns": [(1, 2)]}, True),
-        # The range goes on after the last cell with content.
         ((0, 1, 0, 9), {"hidden_columns": [(1, 6)]}, True),
         ((0, 1, 0, 2), {"hidden_columns": [(1, 2)]}, False),
         ((0, 1, 1, 1), {"hidden_rows": [0, 1]}, False),
